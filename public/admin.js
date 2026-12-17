@@ -14,6 +14,7 @@ const adminCurrency = (paise) => new Intl.NumberFormat("en-IN", {
 
 let products = [];
 let services = [];
+let healers = [];
 let adminToastTimer;
 const imagePreviewState = new WeakMap();
 
@@ -44,6 +45,7 @@ function showDashboard() {
   document.querySelector("#dashboard").hidden = false;
   loadProducts();
   loadServices();
+  loadHealers();
   loadSettings();
 }
 
@@ -101,6 +103,33 @@ async function loadServices() {
   }
 }
 
+async function loadHealers() {
+  try {
+    const result = await adminFetch("/api/admin/healers");
+    healers = result.healers;
+    document.querySelector("#healer-list").innerHTML = healers.length
+      ? healers.map((healer) => `
+        <article class="admin-item">
+          <div class="admin-item-content">
+            ${healer.image_path ? `<img class="admin-item-image" src="${adminEscape(healer.image_path)}" alt="">` : ""}
+            <div>
+              <h3>${adminEscape(healer.name)}</h3>
+              <p>${adminEscape(healer.title || healer.bio)}</p>
+              <small>${healer.active ? "Visible to customers" : "Archived"}</small>
+            </div>
+          </div>
+          <div class="admin-item-actions">
+            <button type="button" data-edit-healer="${healer.id}">Edit</button>
+            ${healer.active ? `<button type="button" data-archive-healer="${healer.id}">Archive</button>` : ""}
+          </div>
+        </article>
+      `).join("")
+      : '<p class="admin-empty">No healers yet. Add one to make healer selection available.</p>';
+  } catch (error) {
+    document.querySelector("#healer-list").innerHTML = `<p class="admin-empty">${adminEscape(error.message)}</p>`;
+  }
+}
+
 async function loadSettings() {
   const form = document.querySelector("#settings-form");
   try {
@@ -108,9 +137,12 @@ async function loadSettings() {
     form.elements.namedItem("shippingFee").value = result.shippingFeePaise === null
       ? ""
       : String(result.shippingFeePaise / 100);
+    form.elements.namedItem("upiId").value = result.upiId;
+    form.elements.namedItem("upiInstructions").value = result.upiInstructions;
+    setImagePreview(form, result.upiQrPath);
     setFormMessage(
       form,
-      result.shippingFeePaise === null ? "Not configured — product checkout is paused." : "",
+      result.shippingFeePaise === null ? "Shipping fee is not configured." : "",
     );
   } catch (error) {
     setFormMessage(form, error.message);
@@ -124,37 +156,25 @@ async function loadPayments() {
   paymentList.innerHTML = '<p class="admin-empty">Loading payment activity…</p>';
   try {
     const result = await adminFetch("/api/admin/payments");
-    const checks = [
-      {
-        label: "Razorpay checkout",
-        ready: result.credentials.razorpayConfigured,
-        detail: result.credentials.razorpayConfigured ? "API credentials configured" : "API credentials missing",
-      },
-      {
-        label: "Account mode",
-        ready: result.credentials.accountMode === "Test" || result.credentials.accountMode === "Live",
-        detail: `${result.credentials.accountMode} mode`,
-      },
-      {
-        label: "Webhook",
-        ready: result.credentials.webhookSecretConfigured,
-        detail: result.credentials.webhookSecretConfigured ? "Webhook secret configured" : "Webhook secret missing",
-      },
-    ];
-    configuration.innerHTML = checks.map((check) => `
+    configuration.innerHTML = `
       <article class="payment-status-card">
-        <span>${adminEscape(check.label)}</span>
-        <strong class="${check.ready ? "is-ready" : "is-pending"}">${adminEscape(check.detail)}</strong>
+        <span>Manual UPI payments</span>
+        <strong class="${result.manualPaymentReady ? "is-ready" : "is-pending"}">${result.manualPaymentReady ? "UPI ID configured" : "Add a UPI ID in Store settings"}</strong>
       </article>
-    `).join("");
+    `;
     paymentList.innerHTML = result.payments.length
       ? result.payments.map((payment) => `
         <article class="admin-item">
           <div>
             <h3>Order ${adminEscape(payment.id.slice(0, 8))} · ${adminCurrency(payment.amount_paise)}</h3>
             <p>${adminEscape(payment.customer_name)} · ${adminEscape(payment.status)}</p>
-            <small>${payment.payment_id ? `Payment ID ${adminEscape(payment.payment_id)}` : "Payment not captured"} · ${adminEscape(payment.created_at)}</small>
+            <small>${payment.payment_method === "manual_upi" && payment.payment_reference
+              ? `UPI reference ${adminEscape(payment.payment_reference)}`
+              : payment.payment_id ? `Payment ID ${adminEscape(payment.payment_id)}` : "Payment not verified"} · ${adminEscape(payment.created_at)}</small>
           </div>
+          ${payment.payment_method === "manual_upi" && payment.status === "pending_review"
+            ? `<div class="admin-item-actions"><button type="button" data-approve-payment="${adminEscape(payment.id)}">Approve</button><button type="button" data-reject-payment="${adminEscape(payment.id)}">Reject</button></div>`
+            : ""}
         </article>
       `).join("")
       : '<p class="admin-empty">No payment activity yet.</p>';
@@ -256,6 +276,23 @@ function openServiceForm(service) {
   form.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
+function openHealerForm(healer) {
+  const form = document.querySelector("#healer-form");
+  form.reset();
+  form.hidden = false;
+  setFormMessage(form, "");
+  document.querySelector("#healer-form-title").textContent = healer ? "Edit a healer" : "Add a healer";
+  fillForm(form, healer ? {
+    id: healer.id,
+    name: healer.name,
+    title: healer.title,
+    bio: healer.bio,
+    active: healer.active,
+  } : { active: true }, ["id", "name", "title", "bio", "active"]);
+  setImagePreview(form, healer && healer.image_path);
+  form.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
 async function submitCatalogForm(event, kind) {
   event.preventDefault();
   const form = event.currentTarget;
@@ -269,8 +306,9 @@ async function submitCatalogForm(event, kind) {
       body: data,
     });
     form.hidden = true;
-    showAdminToast(kind === "products" ? "Product saved." : "Reiki session saved.");
+    showAdminToast(kind === "products" ? "Product saved." : kind === "healers" ? "Healer saved." : "Reiki session saved.");
     if (kind === "products") await loadProducts();
+    else if (kind === "healers") await loadHealers();
     else await loadServices();
   } catch (error) {
     setFormMessage(form, error.message);
@@ -278,11 +316,13 @@ async function submitCatalogForm(event, kind) {
 }
 
 async function archiveRecord(kind, id) {
-  if (!window.confirm(`Archive this ${kind === "products" ? "product" : "session"}?`)) return;
+  const label = kind === "products" ? "product" : kind === "healers" ? "healer" : "session";
+  if (!window.confirm(`Archive this ${label}?`)) return;
   try {
     await adminFetch(`/api/admin/${kind}/${id}`, { method: "DELETE" });
     showAdminToast("Archived and hidden from the storefront.");
     if (kind === "products") await loadProducts();
+    else if (kind === "healers") await loadHealers();
     else await loadServices();
   } catch (error) {
     showAdminToast(error.message);
@@ -310,12 +350,18 @@ async function loadOrders() {
             <div>
               <h3>Order ${adminEscape(order.id.slice(0, 8))} · ${adminCurrency(order.amount_paise)}</h3>
               <p>${adminEscape(order.customer_name)} · ${adminEscape(order.email)} · ${adminEscape(order.status)}</p>
+              ${order.payment_reference ? `<small>UPI reference: ${adminEscape(order.payment_reference)}</small>` : ""}
               <small>${adminEscape(items || "Reiki session booking")} · Shipping: ${adminEscape(order.shipment_status)}</small>
               ${order.shipment_tracking ? `<span class="order-address">Delhivery waybill ${adminEscape(order.shipment_tracking)}</span>` : ""}
               ${order.shipment_error ? `<span class="order-address">Shipping note: ${adminEscape(order.shipment_error)}</span>` : ""}
               ${address ? `<span class="order-address">${adminEscape(address.address)}, ${adminEscape(address.city)}, ${adminEscape(address.state)} ${adminEscape(address.pincode)}</span>` : ""}
             </div>
-            <div class="admin-item-actions">${shipButton}</div>
+            <div class="admin-item-actions">
+              ${order.payment_method === "manual_upi" && order.status === "pending_review"
+                ? `<button type="button" data-approve-payment="${adminEscape(order.id)}">Approve payment</button><button type="button" data-reject-payment="${adminEscape(order.id)}">Reject payment</button>`
+                : ""}
+              ${shipButton}
+            </div>
           </article>
         `;
       }).join("")
@@ -323,7 +369,7 @@ async function loadOrders() {
     bookingList.innerHTML = result.bookings.length
       ? result.bookings.map((booking) => `
         <article class="admin-item">
-          <div><h3>${adminEscape(booking.service_name)}</h3><p>${adminEscape(booking.starts_at.replace("T", " "))} IST · ${booking.duration_minutes} minutes</p><small>${adminEscape(booking.status)} · Payment ${adminEscape(booking.payment_status)} · Email ${adminEscape(booking.email_status)} · Order ${adminEscape(booking.order_id.slice(0, 8))}</small><span class="order-address">${adminEscape(booking.customer_name)} · ${adminEscape(booking.email)} · ${adminEscape(booking.phone)}</span>${booking.email_error ? `<span class="order-address">Email error: ${adminEscape(booking.email_error)}</span>` : ""}</div>
+          <div><h3>${adminEscape(booking.service_name)}</h3><p>${adminEscape(booking.starts_at.replace("T", " "))} IST · ${booking.duration_minutes} minutes · ${adminEscape(booking.healer_name || "Healer to be assigned")}</p><small>${adminEscape(booking.status)} · Payment ${adminEscape(booking.payment_status)} · Email ${adminEscape(booking.email_status)} · Order ${adminEscape(booking.order_id.slice(0, 8))}</small><span class="order-address">${adminEscape(booking.customer_name)} · ${adminEscape(booking.email)} · ${adminEscape(booking.phone)}</span>${booking.email_error ? `<span class="order-address">Email error: ${adminEscape(booking.email_error)}</span>` : ""}</div>
           <div class="admin-item-actions">${booking.email_status !== "sent" && (booking.status === "confirmed" || booking.status === "review") ? `<button type="button" data-email="${booking.id}">Retry email</button>` : ""}</div>
         </article>
       `).join("")
@@ -368,11 +414,13 @@ document.querySelector(".admin-tabs").addEventListener("click", (event) => {
   });
   if (button.dataset.tab === "orders") loadOrders();
   if (button.dataset.tab === "payments") loadPayments();
+  if (button.dataset.tab === "healers") loadHealers();
 });
 
 document.querySelectorAll("[data-new]").forEach((button) => {
   button.addEventListener("click", () => {
     if (button.dataset.new === "product") openProductForm();
+    else if (button.dataset.new === "healer") openHealerForm();
     else openServiceForm();
   });
 });
@@ -400,8 +448,16 @@ document.querySelector("#service-list").addEventListener("click", (event) => {
   if (archive) archiveRecord("services", Number(archive.dataset.archiveService));
 });
 
+document.querySelector("#healer-list").addEventListener("click", (event) => {
+  const edit = event.target.closest("[data-edit-healer]");
+  const archive = event.target.closest("[data-archive-healer]");
+  if (edit) openHealerForm(healers.find((item) => item.id === Number(edit.dataset.editHealer)));
+  if (archive) archiveRecord("healers", Number(archive.dataset.archiveHealer));
+});
+
 document.querySelector("#product-form").addEventListener("submit", (event) => submitCatalogForm(event, "products"));
 document.querySelector("#service-form").addEventListener("submit", (event) => submitCatalogForm(event, "services"));
+document.querySelector("#healer-form").addEventListener("submit", (event) => submitCatalogForm(event, "healers"));
 document.querySelectorAll('.admin-form input[type="file"]').forEach((input) => {
   input.addEventListener("change", () => updateSelectedImagePreview(input.form));
 });
@@ -423,24 +479,55 @@ document.querySelector("#settings-form").addEventListener("submit", async (event
   try {
     const result = await adminFetch("/api/admin/settings", {
       method: "PUT",
-      body: JSON.stringify({ shippingFee: new FormData(form).get("shippingFee") }),
+      body: new FormData(form),
     });
-    showAdminToast("Shipping fee saved.");
+    showAdminToast("Store settings saved.");
     form.elements.namedItem("shippingFee").value = String(result.shippingFeePaise / 100);
-    setFormMessage(form, "Saved. Product checkout is enabled.");
+    form.elements.namedItem("upiId").value = result.upiId;
+    form.elements.namedItem("upiInstructions").value = result.upiInstructions;
+    setImagePreview(form, result.upiQrPath);
+    setFormMessage(form, result.upiId ? "Saved. Manual UPI checkout is enabled." : "Saved. Add a UPI ID to enable checkout.");
   } catch (error) {
     setFormMessage(form, error.message);
   }
 });
 
 document.querySelector("#order-list").addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-ship]");
+  const button = event.target.closest("[data-ship], [data-approve-payment], [data-reject-payment]");
   if (!button) return;
+  const approval = button.dataset.approvePayment;
+  const rejection = button.dataset.rejectPayment;
+  if (rejection && !window.confirm("Reject this payment reference? Confirm you have checked your UPI/bank account.")) return;
   button.disabled = true;
   try {
-    const result = await adminFetch(`/api/admin/orders/${encodeURIComponent(button.dataset.ship)}/ship`, { method: "POST" });
-    showAdminToast(result.message || "Shipping status updated.");
-    await loadOrders();
+    if (approval || rejection) {
+      const action = approval ? "approve" : "reject";
+      await adminFetch(`/api/admin/orders/${encodeURIComponent(approval || rejection)}/payment/${action}`, { method: "POST" });
+      showAdminToast(approval ? "Payment verified and approved." : "Payment rejected; reserved stock and slot released.");
+      await Promise.all([loadOrders(), loadPayments()]);
+    } else {
+      const result = await adminFetch(`/api/admin/orders/${encodeURIComponent(button.dataset.ship)}/ship`, { method: "POST" });
+      showAdminToast(result.message || "Shipping status updated.");
+      await loadOrders();
+    }
+  } catch (error) {
+    showAdminToast(error.message);
+    button.disabled = false;
+  }
+});
+
+document.querySelector("#payment-list").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-approve-payment], [data-reject-payment]");
+  if (!button) return;
+  const approval = button.dataset.approvePayment;
+  const rejection = button.dataset.rejectPayment;
+  if (rejection && !window.confirm("Reject this payment reference? Confirm you have checked your UPI/bank account.")) return;
+  button.disabled = true;
+  try {
+    const action = approval ? "approve" : "reject";
+    await adminFetch(`/api/admin/orders/${encodeURIComponent(approval || rejection)}/payment/${action}`, { method: "POST" });
+    showAdminToast(approval ? "Payment verified and approved." : "Payment rejected; reserved stock and slot released.");
+    await Promise.all([loadPayments(), loadOrders()]);
   } catch (error) {
     showAdminToast(error.message);
     button.disabled = false;

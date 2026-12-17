@@ -7,7 +7,10 @@ const translations = window.shaktiTranslations;
 const savedLanguage = localStorage.getItem("shakti-language");
 let language = savedLanguage === "kn" ? "kn" : "en";
 const cart = new Map();
-let catalog = { products: [], services: [], razorpayReady: false, shippingFeePaise: null };
+let catalog = { products: [], services: [], manualPaymentReady: false, shippingFeePaise: null };
+let healers = [];
+let activeManualOrder = null;
+let manualPaymentPoll;
 let toastTimer;
 
 function t(key, values = {}) {
@@ -146,6 +149,38 @@ function renderProducts() {
   }).join("");
 }
 
+function renderHealers() {
+  const grid = document.querySelector("#healer-grid");
+  if (!healers.length) {
+    grid.innerHTML = `<p class="loading-note">${escapeHtml(t("healerUnavailable"))}</p>`;
+    return;
+  }
+  grid.innerHTML = healers.map((healer) => `
+    <article class="healer-card">
+      ${healer.imagePath
+        ? `<img class="healer-photo" src="${escapeHtml(healer.imagePath)}" alt="${escapeHtml(healer.name)}" loading="lazy">`
+        : `<div class="healer-photo" role="img" aria-label="${escapeHtml(healer.name)}"></div>`}
+      <div class="healer-info">
+        <h3>${escapeHtml(healer.name)}</h3>
+        ${healer.title ? `<p class="healer-title">${escapeHtml(healer.title)}</p>` : ""}
+        ${healer.bio ? `<p class="healer-bio">${escapeHtml(healer.bio)}</p>` : ""}
+      </div>
+    </article>
+  `).join("");
+}
+
+function renderBookingHealers(selectedId) {
+  const select = document.querySelector("#booking-healer");
+  if (!healers.length) {
+    select.innerHTML = `<option value="">${escapeHtml(t("healerUnavailable"))}</option>`;
+    return;
+  }
+  select.innerHTML = healers.map((healer) =>
+    `<option value="${healer.id}">${escapeHtml(healer.name)}${healer.title ? ` — ${escapeHtml(healer.title)}` : ""}</option>`
+  ).join("");
+  select.value = String(selectedId || healers[0].id);
+}
+
 function renderCart() {
   const count = [...cart.values()].reduce((total, quantity) => total + quantity, 0);
   const items = catalog.products.filter((product) => cart.has(product.id));
@@ -176,8 +211,8 @@ function renderCart() {
   document.querySelector("#cart-total").textContent = currency.format((totalPaise + (shippingFee || 0)) / 100);
   const checkoutButton = document.querySelector("#checkout-form button[type=submit]");
   const checkoutNote = document.querySelector("#checkout-config-note");
-  checkoutButton.disabled = !items.length || shippingFee === null || !catalog.razorpayReady;
-  checkoutNote.textContent = !catalog.razorpayReady
+  checkoutButton.disabled = !items.length || shippingFee === null || !catalog.manualPaymentReady;
+  checkoutNote.textContent = !catalog.manualPaymentReady
     ? t("checkoutDisabled")
     : shippingFee === null
       ? t("shippingNotSet")
@@ -189,6 +224,7 @@ function renderSetupNotice() {
   if (catalog.products.length && catalog.shippingFeePaise === null) {
     setupItems.push(t("shippingSetupNotice"));
   }
+  if (!catalog.manualPaymentReady) setupItems.push(t("paymentInstructionsMissing"));
   const setupNotice = document.querySelector("#setup-notice");
   setupNotice.textContent = setupItems.join(" ");
   setupNotice.hidden = setupItems.length === 0;
@@ -209,6 +245,20 @@ async function loadCatalog() {
   }
 }
 
+async function loadHealers() {
+  try {
+    const response = await fetch("/api/healers");
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || t("healerUnavailable"));
+    healers = result.healers;
+    renderHealers();
+    renderBookingHealers();
+  } catch (error) {
+    document.querySelector("#healer-grid").innerHTML = `<p class="loading-note">${escapeHtml(error.message)}</p>`;
+    document.querySelector("#booking-healer").innerHTML = `<option value="">${escapeHtml(t("healerUnavailable"))}</option>`;
+  }
+}
+
 function tomorrowDate() {
   const date = new Date();
   date.setDate(date.getDate() + 1);
@@ -218,11 +268,12 @@ function tomorrowDate() {
 async function loadSlots() {
   const date = document.querySelector("#booking-date").value;
   const serviceId = document.querySelector("#booking-service-id").value;
+  const healerId = document.querySelector("#booking-healer").value;
   const select = document.querySelector("#booking-time");
   select.innerHTML = `<option value="">${escapeHtml(t("availabilityChecking"))}</option>`;
-  if (!date || !serviceId) return;
+  if (!date || !serviceId || !healerId) return;
   try {
-    const response = await fetch(`/api/availability?date=${encodeURIComponent(date)}&serviceId=${encodeURIComponent(serviceId)}`);
+    const response = await fetch(`/api/availability?date=${encodeURIComponent(date)}&serviceId=${encodeURIComponent(serviceId)}&healerId=${encodeURIComponent(healerId)}`);
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || t("timesError"));
     select.innerHTML = result.slots.length
@@ -245,87 +296,121 @@ function updateBookingDetails(serviceId) {
 }
 
 function openBooking(serviceId) {
-  if (!catalog.razorpayReady) {
+  if (!catalog.manualPaymentReady) {
+    showToast(t("checkoutDisabled"));
+    return;
+  }
+  if (!healers.length) {
     showToast(t("sessionCheckoutUnavailable"));
     return;
   }
   const service = catalog.services.find((item) => item.id === serviceId);
   if (!service) return;
   document.querySelector("#booking-service-id").value = String(service.id);
+  renderBookingHealers();
   updateBookingDetails(service.id);
   document.querySelector("#booking-date").value = tomorrowDate();
   document.querySelector("#booking-date").min = tomorrowDate();
+  document.querySelector("#booking-form button[type=submit]").disabled = false;
   document.querySelector("#booking-form .form-error").textContent = "";
   document.querySelector("#booking-dialog").showModal();
   loadSlots();
 }
 
-async function beginPayment(payload, errorElement, description) {
+async function beginManualCheckout(payload, errorElement) {
+  const submitButton = errorElement.closest("form").querySelector('button[type="submit"]');
   errorElement.textContent = "";
+  submitButton.disabled = true;
   try {
-    const response = await fetch("/api/checkout", {
+    const response = await fetch("/api/manual-checkout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
     const order = await response.json();
-    if (!response.ok) throw new Error(order.error || t("checkoutStartError"));
-    if (typeof window.Razorpay !== "function") {
-      throw new Error(t("paymentLoadError"));
-    }
-
-    const checkout = new window.Razorpay({
-      key: order.keyId,
-      amount: order.amount,
-      currency: order.currency,
-      name: "Shakti Spandana",
-      description,
-      order_id: order.orderId,
-      prefill: {
-        name: order.customer.name,
-        email: order.customer.email,
-        contact: order.customer.phone,
-      },
-      theme: { color: "#572438" },
-      handler: async (payment) => {
-        try {
-          const result = await fetch("/api/payments/verify", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payment),
-          });
-          const verification = await result.json();
-          if (!result.ok) throw new Error(verification.error || t("paymentConfirmError"));
-          document.querySelector("#booking-dialog").close();
-          document.querySelector("#cart-dialog").close();
-          cart.clear();
-          renderProducts();
-          renderCart();
-          await loadCatalog();
-          const message = verification.status === "paid_review"
-            ? t("paymentReview")
-            : verification.shipmentStatus === "needs_setup" || verification.shipmentStatus === "error"
-              ? t("shippingNeedsSetup")
-              : verification.bookingStatus === "confirmed"
-                ? t("bookingConfirmed")
-                : t("orderConfirmed");
-          showToast(message);
-        } catch (error) {
-          errorElement.textContent = error.message;
-        }
-      },
-      modal: {
-        ondismiss: () => showToast(t("checkoutClosed")),
-      },
-    });
-    checkout.on("payment.failed", (event) => {
-      errorElement.textContent = event.error && event.error.description
-        ? event.error.description
-        : t("paymentFailed");
-    });
-    checkout.open();
+    if (!response.ok) throw new Error(order.error || t("manualCheckoutError"));
+    activeManualOrder = { id: order.orderId };
+    const dialog = document.querySelector("#manual-payment-dialog");
+    const form = document.querySelector("#manual-payment-form");
+    form.reset();
+    form.querySelector(".form-error").textContent = "";
+    form.querySelector(".manual-submit").disabled = false;
+    document.querySelector("#manual-payment-details").hidden = false;
+    document.querySelector("#manual-payment-status").textContent = "";
+    form.querySelector(".manual-reference-label").hidden = false;
+    form.querySelector(".manual-submit").hidden = false;
+    document.querySelector("#payment-upi-id").textContent = order.upiId;
+    document.querySelector("#payment-upi-id").href =
+      `upi://pay?pa=${encodeURIComponent(order.upiId)}&pn=${encodeURIComponent("Shakti Spandana")}&am=${encodeURIComponent((order.amountPaise / 100).toFixed(2))}&cu=INR`;
+    document.querySelector("#payment-instructions").textContent = order.upiInstructions || "";
+    document.querySelector("#manual-payment-amount").textContent = currency.format(order.amountPaise / 100);
+    const qrContainer = document.querySelector("#payment-qr-container");
+    const qr = document.querySelector("#payment-qr");
+    qrContainer.hidden = !order.upiQrPath;
+    if (order.upiQrPath) qr.src = order.upiQrPath;
+    document.querySelector("#booking-dialog").close();
+    document.querySelector("#cart-dialog").close();
+    if (dialog.open) dialog.close();
+    dialog.showModal();
   } catch (error) {
-    errorElement.textContent = error.message;
+    errorElement.textContent = error.message || t("manualCheckoutError");
+    submitButton.disabled = false;
+  }
+}
+
+function scheduleManualPaymentCheck() {
+  clearTimeout(manualPaymentPoll);
+  manualPaymentPoll = setTimeout(checkManualPaymentStatus, 7000);
+}
+
+async function checkManualPaymentStatus() {
+  if (!activeManualOrder) return;
+  const statusElement = document.querySelector("#manual-payment-status");
+  try {
+    const response = await fetch(`/api/manual-payments/${encodeURIComponent(activeManualOrder.id)}`);
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || t("manualReferenceError"));
+    if (result.status === "pending_review") {
+      statusElement.textContent = t("paymentSubmitted");
+      scheduleManualPaymentCheck();
+      return;
+    }
+    if (result.status === "paid") {
+      activeManualOrder = null;
+      const booking = result.booking;
+      const message = booking
+        ? t("bookingConfirmedWithHealer", {
+          healer: booking.healer_name,
+          date: new Intl.DateTimeFormat(language === "kn" ? "kn-IN" : "en-IN", {
+            dateStyle: "long",
+            timeZone: "Asia/Kolkata",
+          }).format(new Date(`${booking.starts_at}:00+05:30`)),
+          time: booking.starts_at.slice(11, 16),
+        })
+        : t("paymentOrderConfirmed");
+      document.querySelector("#manual-payment-details").hidden = true;
+      statusElement.textContent = message;
+      showToast(message);
+      cart.clear();
+      renderProducts();
+      renderCart();
+      await loadCatalog();
+      return;
+    }
+    if (result.status === "rejected") {
+      activeManualOrder = null;
+      statusElement.textContent = t("paymentRejected");
+      return;
+    }
+    if (result.status === "expired") {
+      activeManualOrder = null;
+      statusElement.textContent = t("paymentExpired");
+      return;
+    }
+    throw new Error(t("paymentStatusRetry"));
+  } catch (error) {
+    statusElement.textContent = error.message || t("paymentStatusRetry");
+    scheduleManualPaymentCheck();
   }
 }
 
@@ -340,6 +425,7 @@ document.querySelector("#language-toggle").addEventListener("click", () => {
   renderProducts();
   renderCart();
   renderSetupNotice();
+  renderHealers();
 
   const serviceId = Number(document.querySelector("#booking-service-id").value);
   if (serviceId) updateBookingDetails(serviceId);
@@ -408,29 +494,56 @@ document.querySelectorAll("[data-close]").forEach((button) => {
 });
 
 document.querySelector("#booking-date").addEventListener("change", loadSlots);
+document.querySelector("#booking-healer").addEventListener("change", loadSlots);
 
 document.querySelector("#booking-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = new FormData(event.currentTarget);
   const booking = {
     serviceId: Number(document.querySelector("#booking-service-id").value),
+    healerId: Number(form.get("healerId")),
     startsAt: `${form.get("date")}T${form.get("time")}`,
   };
-  beginPayment(
+  beginManualCheckout(
     {
       customer: { name: form.get("name"), email: form.get("email"), phone: form.get("phone") },
       booking,
     },
     event.currentTarget.querySelector(".form-error"),
-    t("bookingOrder"),
   );
+});
+
+document.querySelector("#manual-payment-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!activeManualOrder) return;
+  const form = event.currentTarget;
+  const submitButton = form.querySelector(".manual-submit");
+  const errorElement = form.querySelector(".form-error");
+  errorElement.textContent = "";
+  submitButton.disabled = true;
+  try {
+    const response = await fetch(`/api/manual-payments/${encodeURIComponent(activeManualOrder.id)}/reference`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paymentReference: new FormData(form).get("paymentReference") }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || t("manualReferenceError"));
+    form.querySelector(".manual-reference-label").hidden = true;
+    submitButton.hidden = true;
+    document.querySelector("#manual-payment-status").textContent = t("paymentSubmitted");
+    scheduleManualPaymentCheck();
+  } catch (error) {
+    errorElement.textContent = error.message || t("manualReferenceError");
+    submitButton.disabled = false;
+  }
 });
 
 document.querySelector("#checkout-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = new FormData(event.currentTarget);
   const items = [...cart].map(([productId, quantity]) => ({ productId, quantity }));
-  beginPayment(
+  beginManualCheckout(
     {
       customer: { name: form.get("name"), email: form.get("email"), phone: form.get("phone") },
       address: {
@@ -442,8 +555,8 @@ document.querySelector("#checkout-form").addEventListener("submit", (event) => {
       items,
     },
     event.currentTarget.querySelector(".form-error"),
-    t("shopOrder"),
   );
 });
 
 loadCatalog();
+loadHealers();

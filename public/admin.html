@@ -7,9 +7,9 @@
     <meta name="theme-color" content="#fff7ed">
     <title>Admin — Shakti Spandana</title>
     <link rel="icon" href="/icons/favicon.ico?v=3" sizes="any">
-    <link rel="stylesheet" href="/styles.css?v=4">
+    <link rel="stylesheet" href="/styles.css?v=16">
     <link rel="stylesheet" href="/admin.css?v=5">
-    <script src="/admin.js?v=4" defer></script>
+    <script src="/admin.js?v=5" defer></script>
   </head>
   <body class="admin-body">
     <header class="admin-header">
@@ -39,6 +39,7 @@
         <nav class="admin-tabs" aria-label="Admin sections">
           <button class="is-active" type="button" data-tab="products">Products</button>
           <button type="button" data-tab="services">Reiki sessions</button>
+          <button type="button" data-tab="healers">Healers</button>
           <button type="button" data-tab="orders">Orders & bookings</button>
           <button type="button" data-tab="payments">Payments</button>
           <button type="button" data-tab="settings">Settings</button>
@@ -101,6 +102,33 @@
           <div id="service-list" class="admin-list"></div>
         </section>
 
+        <section id="healers-panel" class="admin-panel" hidden>
+          <div class="panel-heading"><div><h2>Our healers</h2><p>Manage the people customers can select for a session.</p></div><button class="button button-primary" type="button" data-new="healer">Add healer</button></div>
+          <form id="healer-form" class="admin-form" hidden>
+            <h3 id="healer-form-title">Add a healer</h3>
+            <input name="id" type="hidden">
+            <div class="admin-form-grid">
+              <label>Healer name<input name="name" required maxlength="100"></label>
+              <label>Title / qualifications<input name="title" maxlength="160"></label>
+              <label class="wide-field">Bio<textarea name="bio" rows="3" maxlength="1000"></textarea></label>
+              <label class="checkbox-label"><input name="active" type="checkbox" checked> Visible to customers</label>
+            </div>
+            <div class="image-control">
+              <label>Profile image (JPG, PNG, WebP, or AVIF; max 5 MB)<input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/avif"></label>
+              <div class="image-preview" hidden>
+                <img alt="Healer image preview">
+                <div>
+                  <span class="image-preview-label"></span>
+                  <label class="remove-image-label" hidden><input name="removeImage" type="checkbox"> Remove current image</label>
+                </div>
+              </div>
+            </div>
+            <p class="admin-message" role="status" aria-live="polite"></p>
+            <div class="form-actions"><button class="button button-primary" type="submit">Save healer</button><button class="button button-outline" type="button" data-cancel="healer">Cancel</button></div>
+          </form>
+          <div id="healer-list" class="admin-list"></div>
+        </section>
+
         <section id="orders-panel" class="admin-panel" hidden>
           <div class="panel-heading"><div><h2>Orders & bookings</h2><p>Review recent activity and shipping status.</p></div><button id="refresh-orders" class="button button-outline" type="button">Refresh</button></div>
           <div id="order-list" class="admin-list"></div>
@@ -108,19 +136,31 @@
           <div id="booking-list" class="admin-list"></div>
         </section>
         <section id="payments-panel" class="admin-panel" hidden>
-          <div class="panel-heading"><div><h2>Payments</h2><p>Check Razorpay configuration and recent payment activity.</p></div><button id="refresh-payments" class="button button-outline" type="button">Refresh</button></div>
+          <div class="panel-heading"><div><h2>Payments</h2><p>Review UPI references and verify manual payments.</p></div><button id="refresh-payments" class="button button-outline" type="button">Refresh</button></div>
           <div id="payment-configuration" class="payments-status" aria-live="polite"></div>
-          <p class="form-note">Configure <code>RAZORPAY_KEY_ID</code>, <code>RAZORPAY_KEY_SECRET</code>, and <code>RAZORPAY_WEBHOOK_SECRET</code> in your local <code>.env</code>, then restart the server. Secret values are never displayed here.</p>
+          <p class="form-note">Customers submit their UPI UTR here for manual verification. Approve only after confirming the payment in your UPI/bank account.</p>
           <h2 class="subsection-title">Recent payment activity</h2>
           <div id="payment-list" class="admin-list"></div>
         </section>
         <section id="settings-panel" class="admin-panel" hidden>
-          <div class="panel-heading"><div><h2>Store settings</h2><p>Set the flat shipping charge added to product orders.</p></div></div>
+          <div class="panel-heading"><div><h2>Store settings</h2><p>Set the product shipping fee and manual UPI payment details.</p></div></div>
           <form id="settings-form" class="admin-form settings-form">
             <div class="admin-form-grid">
               <label>Flat shipping fee (₹)<input name="shippingFee" type="number" min="0" max="10000000" step="0.01" required></label>
+              <label>UPI ID<input name="upiId" maxlength="100" placeholder="name@bank"></label>
+              <label class="wide-field">Payment instructions<textarea name="upiInstructions" rows="3" maxlength="500" placeholder="Optional instructions shown at checkout"></textarea></label>
             </div>
-            <p class="form-note">This fee is added to each product order at checkout. Enter 0 for free shipping. Product checkout stays paused until a value is saved.</p>
+            <div class="image-control">
+              <label>UPI QR code (JPG, PNG, WebP, or AVIF; max 5 MB)<input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/avif"></label>
+              <div class="image-preview" hidden>
+                <img alt="UPI QR preview">
+                <div>
+                  <span class="image-preview-label"></span>
+                  <label class="remove-image-label" hidden><input name="removeImage" type="checkbox"> Remove current QR code</label>
+                </div>
+              </div>
+            </div>
+            <p class="form-note">UPI ID is required to enable checkout. Add a QR code if you want customers to scan it. The shipping fee is charged only on product orders; enter 0 for free shipping.</p>
             <p class="admin-message" role="status" aria-live="polite"></p>
             <button class="button button-primary" type="submit">Save settings</button>
           </form>

@@ -17,23 +17,23 @@ The storefront supports English and Kannada. Built-in product and session listin
 
 5. Run `npm run dev`, then open `http://localhost:3000`. The admin page is at `http://localhost:3000/admin`.
 
-The site seeds sample Reiki sessions, crystals, books, and Reiki self-care products the first time it starts. Change or archive these from the admin page. The admin settings page must have a flat shipping fee saved (use `0` for free shipping) before product checkout is enabled.
+The site seeds sample Reiki sessions, crystals, books, Reiki self-care products, and Kalpana's healer profile the first time it starts. Change or archive these from the admin page. Manage healer profiles and photos in the **Healers** tab.
 
-Product and Reiki session images can be uploaded, replaced, or removed from their admin forms. Upload JPG, PNG, WebP, or AVIF files up to 5 MB; they are resized and stored as WebP files in `data/uploads/`, alongside the SQLite data.
+Product, Reiki session, healer, and UPI QR images can be uploaded, replaced, or removed from their admin forms. Upload JPG, PNG, WebP, or AVIF files up to 5 MB; they are resized and stored as WebP files in `data/uploads/`, alongside the SQLite data.
 
-Configure SMTP in `.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_FROM`, and, if required by your provider, `SMTP_USER` and `SMTP_PASS`) to enable Reiki session bookings. A booking email is sent after payment is captured; failed sends are shown in the admin bookings list and can be retried there. Session checkout is unavailable until SMTP is configured.
+Configure SMTP in `.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_FROM`, and, if required by your provider, `SMTP_USER` and `SMTP_PASS`) to send booking confirmation emails. Booking checkout does not depend on SMTP; failed email sends are shown in the admin bookings list and can be retried there.
 
 Regenerate the favicon and app icon variants, which use the logo with a transparent background, with `npm run generate:icons`.
 
 ## Payments
 
-Add Razorpay **test-mode** credentials to `.env`:
+## Manual UPI payments
 
-- `RAZORPAY_KEY_ID`
-- `RAZORPAY_KEY_SECRET`
-- `RAZORPAY_WEBHOOK_SECRET`
+In **Admin → Settings**, enter the business UPI ID and optionally upload a UPI QR image and add payment instructions. Set the flat shipping fee there as well (use `0` for free shipping) to enable product checkout.
 
-In the Razorpay dashboard, configure a webhook to `https://your-domain/api/payments/webhook` and subscribe to `payment.captured`. The payment flow creates server-side Razorpay orders, verifies the checkout signature, confirms the captured payment with Razorpay, and updates the local order/booking. Use HTTPS and live credentials only after testing the complete flow.
+Customers pay with their UPI app and submit the UTR/transaction reference. Requests without a submitted reference expire after 15 minutes; requests awaiting verification keep the relevant healer slot and product stock reserved. In **Admin → Payments** or **Orders & bookings**, check the payment in your bank/UPI account before approving or rejecting it. Approval confirms the Reiki session and starts product shipping; rejection releases reserved stock and the slot. Never approve a reference based only on what the customer entered—the app does not verify bank payments automatically.
+
+Reiki sessions are offered daily at 7:00 AM IST, up to 60 days ahead. A booking blocks that start time for its selected healer; other healers can still be selected for the same date and time.
 
 ## Delhivery
 
@@ -43,14 +43,14 @@ For staging, keep `DELHIVERY_BASE_URL=https://staging-express.delhivery.com`; us
 - `DELHIVERY_PICKUP_NAME`, `DELHIVERY_PICKUP_ADDRESS`, `DELHIVERY_PICKUP_CITY`, `DELHIVERY_PICKUP_STATE`, `DELHIVERY_PICKUP_PIN`, `DELHIVERY_PICKUP_PHONE`
 - `DELHIVERY_SELLER_NAME`
 
-Paid product orders are submitted to Delhivery after payment. If provider setup is incomplete or shipment creation fails, the payment remains recorded and the admin order view shows the shipping status; an admin can retry shipment creation there. Product weight is managed per listing in the admin page.
+Approved product orders are submitted to Delhivery. If provider setup is incomplete or shipment creation fails, the order remains recorded and the admin order view shows the shipping status; an admin can retry shipment creation there. Product weight is managed per listing in the admin page.
 
 ## Notes before launch
 
-- Replace the sample descriptions/prices with approved business information and set the shipping fee before enabling checkout.
+- Replace the sample descriptions/prices with approved business information; configure the UPI ID and shipping fee before enabling checkout.
 - Keep `.env` private. Do not commit provider secrets. The SQLite database is local persistent storage; production hosting must provide persistent storage and HTTPS.
-- The appointment calendar currently offers fixed local-time starts (10:00, 11:30, 13:00, 14:30, 16:00) in `APP_TIME_ZONE`, defaults to `Asia/Kolkata`, and allows bookings up to 60 days ahead.
-- Configure real Razorpay/Delhivery credentials and confirm the provider-specific staging account requirements before accepting live payments or shipments.
+- The appointment calendar uses `APP_TIME_ZONE` (default `Asia/Kolkata`) and allows bookings up to 60 days ahead.
+- Confirm each manual UPI payment against the account statement before approval.
 - Reiki content is presented as complementary wellness information, not medical advice or treatment.
 - The current product photographs are representative stock imagery. Replace them with photos of the actual items before taking live orders.
 

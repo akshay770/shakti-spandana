@@ -9,10 +9,9 @@
     <link rel="icon" href="/icons/favicon.ico?v=3" sizes="any">
     <link rel="icon" href="/icons/favicon-32x32.png?v=3" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=3">
-    <link rel="stylesheet" href="/styles.css?v=13">
-    <script src="https://checkout.razorpay.com/v1/checkout.js" defer></script>
-    <script src="/translations.js?v=1" defer></script>
-    <script src="/app.js?v=7" defer></script>
+    <link rel="stylesheet" href="/styles.css?v=16">
+    <script src="/translations.js?v=3" defer></script>
+    <script src="/app.js?v=10" defer></script>
   </head>
   <body>
     <div class="announcement" data-i18n="announcement">A gentle space to pause, reconnect, and return to yourself</div>
@@ -21,14 +20,15 @@
         <img src="/icons/icon-192.png?v=3" alt="">
         <span><strong>Shakti Spandana</strong><small data-i18n="brandTagline">शक्ति स्पंदना</small></span>
       </a>
-      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" data-i18n="menu">Menu</button>
       <nav id="primary-nav" class="primary-nav" aria-label="Main navigation" data-i18n-aria="mainNavigation">
         <a href="#sessions" data-i18n="navSessions">Reiki sessions</a>
+        <a href="#healers" data-i18n="navHealers">Our healers</a>
         <a href="#shop" data-i18n="navShop">Shop</a>
         <a href="#story" data-i18n="navApproach">Our approach</a>
-        <button id="language-toggle" class="button button-outline language-toggle" type="button" lang="kn" aria-label="Switch language to Kannada">ಕನ್ನಡ</button>
         <button class="button button-outline cart-trigger" type="button"><span data-i18n="bag">Bag</span> <span id="cart-count">0</span></button>
       </nav>
+      <button id="language-toggle" class="button button-outline language-toggle" type="button" lang="kn" aria-label="Switch language to Kannada">ಕನ್ನಡ</button>
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" data-i18n="menu">Menu</button>
     </header>
 
     <main>
@@ -53,7 +53,6 @@
               <span><strong>Shakti Spandana</strong><small data-i18n="heroSubtitle">Reiki & mindfulness</small></span>
             </div>
           </div>
-          <div class="hero-photo-note"><span aria-hidden="true">✦</span> <span data-i18n="heroPhotoNote">A softer place to land</span></div>
         </div>
         <a class="scroll-cue" href="#sessions" aria-label="Scroll to Reiki sessions" data-i18n-aria="scrollToSessions">↓</a>
       </section>
@@ -73,6 +72,17 @@
           <p class="loading-note" data-i18n="sessionLoading">Preparing the session offerings…</p>
         </div>
         <p class="wellness-note" data-i18n="wellnessNote">Reiki is offered as a complementary wellness practice and is not a substitute for medical advice, diagnosis, or treatment.</p>
+      </section>
+
+      <section id="healers" class="section section-healers">
+        <div class="section-heading">
+          <p class="eyebrow" data-i18n="healersEyebrow">Meet your guides</p>
+          <h2 data-i18n="healersTitle">Our healers</h2>
+          <p data-i18n="healersIntro">Choose the healer who feels right for your journey.</p>
+        </div>
+        <div id="healer-grid" class="healer-grid">
+          <p class="loading-note" data-i18n="healersLoading">Meet our healers…</p>
+        </div>
       </section>
 
       <section class="quote-band">
@@ -133,6 +143,9 @@
         <h2 id="booking-title" data-i18n="bookingTitle">Book a Reiki session</h2>
         <p id="booking-description" class="modal-description"></p>
         <input id="booking-service-id" type="hidden">
+        <label><span data-i18n="chooseHealer">Choose your healer</span>
+          <select id="booking-healer" name="healerId" required></select>
+        </label>
         <label><span data-i18n="dateLabel">Date</span>
           <input id="booking-date" name="date" type="date" required>
         </label>
@@ -144,9 +157,9 @@
           <label><span data-i18n="phone">Phone</span><input name="phone" type="tel" autocomplete="tel" required maxlength="20"></label>
         </div>
         <label><span data-i18n="email">Email</span><input name="email" type="email" autocomplete="email" required maxlength="254"></label>
-        <p class="form-note" data-i18n="appointmentConfirmedPayment">Your appointment is confirmed after successful payment.</p>
+        <p class="form-note" data-i18n="manualBookingPaymentNote">Your booking is confirmed after payment is verified.</p>
         <p class="form-error" role="status" aria-live="polite"></p>
-        <button class="button button-primary button-full" type="submit" data-i18n="continuePayment">Continue to secure payment</button>
+        <button class="button button-primary button-full" type="submit" data-i18n="continueManualPayment">Continue to payment</button>
       </form>
     </dialog>
 
@@ -172,10 +185,33 @@
           </div>
           <label><span data-i18n="pincode">PIN code</span><input name="pincode" inputmode="numeric" autocomplete="postal-code" pattern="[0-9]{6}" required maxlength="6"></label>
         </div>
-        <p class="form-note" data-i18n="secureShippingInfo">Secure payment is provided by Razorpay. Delivery is available within India.</p>
+        <p class="form-note" data-i18n="manualShopPaymentNote">Pay by UPI and submit your payment reference. Orders are completed after we verify payment.</p>
         <p id="checkout-config-note" class="form-note"></p>
         <p class="form-error" role="status" aria-live="polite"></p>
-        <button class="button button-primary button-full" type="submit" data-i18n="continuePayment">Continue to secure payment</button>
+        <button class="button button-primary button-full" type="submit" data-i18n="continueManualPayment">Continue to payment</button>
+      </form>
+    </dialog>
+    <dialog id="manual-payment-dialog" class="modal modal-manual-payment">
+      <form id="manual-payment-form" class="modal-panel">
+        <button class="modal-close" type="button" data-close="manual-payment-dialog" aria-label="Close" data-i18n-aria="close">×</button>
+        <p class="eyebrow" data-i18n="manualPaymentEyebrow">Manual UPI payment</p>
+        <h2 data-i18n="completePayment">Complete your payment</h2>
+        <div id="manual-payment-details">
+          <p class="form-note" data-i18n="upiInstructions">Scan the QR code or pay to this UPI ID. Enter the UTR/reference after payment.</p>
+          <p class="form-note" data-i18n="paymentWindowNote">Please submit your payment reference within 15 minutes to hold this request.</p>
+          <figure id="payment-qr-container" class="payment-qr" hidden>
+            <img id="payment-qr" alt="UPI payment QR code" data-i18n-alt="upiQrAlt">
+          </figure>
+          <div class="payment-upi"><span data-i18n="upiIdLabel">UPI ID</span><a id="payment-upi-id"></a></div>
+          <p id="payment-instructions" class="form-note"></p>
+          <p class="manual-payment-total"><span data-i18n="amountDue">Amount due</span><strong id="manual-payment-amount"></strong></p>
+          <label class="manual-reference-label"><span data-i18n="paymentReference">UPI UTR / transaction reference</span>
+            <input name="paymentReference" required minlength="6" maxlength="100" autocomplete="off">
+          </label>
+        </div>
+        <p id="manual-payment-status" class="manual-payment-status" role="status" aria-live="polite"></p>
+        <p class="form-error" role="status" aria-live="polite"></p>
+        <button class="button button-primary button-full manual-submit" type="submit" data-i18n="submitPaymentReference">I’ve paid — submit reference</button>
       </form>
     </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
