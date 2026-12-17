@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <meta name="theme-color" content="#fff7ed">
+    <title>Admin — Shakti Spandana</title>
+    <link rel="icon" href="/icons/favicon.ico?v=3" sizes="any">
+    <link rel="stylesheet" href="/styles.css?v=4">
+    <link rel="stylesheet" href="/admin.css?v=5">
+    <script src="/admin.js?v=4" defer></script>
+  </head>
+  <body class="admin-body">
+    <header class="admin-header">
+      <a class="brand" href="/">
+        <img src="/icons/favicon-48x48.png?v=3" alt="">
+        <span><strong>Shakti Spandana</strong><small>Store administration</small></span>
+      </a>
+      <a class="text-link" href="/">View storefront <span aria-hidden="true">→</span></a>
+    </header>
+    <main class="admin-main">
+      <section id="login-panel" class="login-panel">
+        <p class="eyebrow">Private access</p>
+        <h1>Welcome back</h1>
+        <p>Sign in to manage Reiki sessions, products, bookings, and orders.</p>
+        <form id="login-form">
+          <label>Admin password<input name="password" type="password" autocomplete="current-password" required></label>
+          <p class="admin-message" role="status" aria-live="polite"></p>
+          <button class="button button-primary button-full" type="submit">Sign in</button>
+        </form>
+      </section>
+
+      <section id="dashboard" class="dashboard" hidden>
+        <div class="dashboard-heading">
+          <div><p class="eyebrow">Store overview</p><h1>Your offerings</h1></div>
+          <button id="logout-button" class="button button-outline" type="button">Sign out</button>
+        </div>
+        <nav class="admin-tabs" aria-label="Admin sections">
+          <button class="is-active" type="button" data-tab="products">Products</button>
+          <button type="button" data-tab="services">Reiki sessions</button>
+          <button type="button" data-tab="orders">Orders & bookings</button>
+          <button type="button" data-tab="payments">Payments</button>
+          <button type="button" data-tab="settings">Settings</button>
+        </nav>
+        <section id="products-panel" class="admin-panel">
+          <div class="panel-heading"><div><h2>Products</h2><p>Add or update crystals, books, and Reiki self-care products.</p></div><button class="button button-primary" type="button" data-new="product">Add product</button></div>
+          <form id="product-form" class="admin-form" hidden>
+            <h3 id="product-form-title">Add a product</h3>
+            <input name="id" type="hidden">
+            <div class="admin-form-grid">
+              <label>Product name<input name="name" required maxlength="100"></label>
+              <label>Category<select name="category" required><option value="crystals">Crystals</option><option value="books">Books</option><option value="reiki">Reiki products</option></select></label>
+              <label>Price (₹)<input name="price" type="number" min="0" step="0.01" required></label>
+              <label>Stock quantity<input name="stock" type="number" min="0" max="10000" step="1" required></label>
+              <label>Shipping weight (grams)<input name="weightGrams" type="number" min="1" max="100000" step="1" required></label>
+              <label class="checkbox-label"><input name="active" type="checkbox" checked> Visible in shop</label>
+              <label class="wide-field">Description<textarea name="description" rows="3" maxlength="1000" required></textarea></label>
+            </div>
+            <div class="image-control">
+              <label>Product image (JPG, PNG, WebP, or AVIF; max 5 MB)<input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/avif"></label>
+              <div class="image-preview" hidden>
+                <img alt="Product image preview">
+                <div>
+                  <span class="image-preview-label"></span>
+                  <label class="remove-image-label" hidden><input name="removeImage" type="checkbox"> Remove current image</label>
+                </div>
+              </div>
+            </div>
+            <p class="admin-message" role="status" aria-live="polite"></p>
+            <div class="form-actions"><button class="button button-primary" type="submit">Save product</button><button class="button button-outline" type="button" data-cancel="product">Cancel</button></div>
+          </form>
+          <div id="product-list" class="admin-list"></div>
+        </section>
+
+        <section id="services-panel" class="admin-panel" hidden>
+          <div class="panel-heading"><div><h2>Reiki sessions</h2><p>Manage session names, descriptions, duration, and prices.</p></div><button class="button button-primary" type="button" data-new="service">Add session</button></div>
+          <form id="service-form" class="admin-form" hidden>
+            <h3 id="service-form-title">Add a Reiki session</h3>
+            <input name="id" type="hidden">
+            <div class="admin-form-grid">
+              <label>Session name<input name="name" required maxlength="100"></label>
+              <label>Price (₹)<input name="price" type="number" min="0" step="0.01" required></label>
+              <label>Duration (minutes)<input name="durationMinutes" type="number" min="1" max="300" step="1" required></label>
+              <label class="checkbox-label"><input name="active" type="checkbox" checked> Visible for booking</label>
+              <label class="wide-field">Description<textarea name="description" rows="3" maxlength="1000" required></textarea></label>
+            </div>
+            <div class="image-control">
+              <label>Session image (JPG, PNG, WebP, or AVIF; max 5 MB)<input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/avif"></label>
+              <div class="image-preview" hidden>
+                <img alt="Session image preview">
+                <div>
+                  <span class="image-preview-label"></span>
+                  <label class="remove-image-label" hidden><input name="removeImage" type="checkbox"> Remove current image</label>
+                </div>
+              </div>
+            </div>
+            <p class="admin-message" role="status" aria-live="polite"></p>
+            <div class="form-actions"><button class="button button-primary" type="submit">Save session</button><button class="button button-outline" type="button" data-cancel="service">Cancel</button></div>
+          </form>
+          <div id="service-list" class="admin-list"></div>
+        </section>
+
+        <section id="orders-panel" class="admin-panel" hidden>
+          <div class="panel-heading"><div><h2>Orders & bookings</h2><p>Review recent activity and shipping status.</p></div><button id="refresh-orders" class="button button-outline" type="button">Refresh</button></div>
+          <div id="order-list" class="admin-list"></div>
+          <h2 class="subsection-title">Reiki bookings</h2>
+          <div id="booking-list" class="admin-list"></div>
+        </section>
+        <section id="payments-panel" class="admin-panel" hidden>
+          <div class="panel-heading"><div><h2>Payments</h2><p>Check Razorpay configuration and recent payment activity.</p></div><button id="refresh-payments" class="button button-outline" type="button">Refresh</button></div>
+          <div id="payment-configuration" class="payments-status" aria-live="polite"></div>
+          <p class="form-note">Configure <code>RAZORPAY_KEY_ID</code>, <code>RAZORPAY_KEY_SECRET</code>, and <code>RAZORPAY_WEBHOOK_SECRET</code> in your local <code>.env</code>, then restart the server. Secret values are never displayed here.</p>
+          <h2 class="subsection-title">Recent payment activity</h2>
+          <div id="payment-list" class="admin-list"></div>
+        </section>
+        <section id="settings-panel" class="admin-panel" hidden>
+          <div class="panel-heading"><div><h2>Store settings</h2><p>Set the flat shipping charge added to product orders.</p></div></div>
+          <form id="settings-form" class="admin-form settings-form">
+            <div class="admin-form-grid">
+              <label>Flat shipping fee (₹)<input name="shippingFee" type="number" min="0" max="10000000" step="0.01" required></label>
+            </div>
+            <p class="form-note">This fee is added to each product order at checkout. Enter 0 for free shipping. Product checkout stays paused until a value is saved.</p>
+            <p class="admin-message" role="status" aria-live="polite"></p>
+            <button class="button button-primary" type="submit">Save settings</button>
+          </form>
+        </section>
+      </section>
+    </main>
+    <div id="admin-toast" class="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
