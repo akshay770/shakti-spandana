@@ -114,7 +114,7 @@ function renderServices() {
           <span>${service.durationMinutes} ${escapeHtml(t("minutes"))}</span>
           <strong>${currency.format(service.pricePaise / 100)}</strong>
         </div>
-        <button class="button button-primary" type="button" data-book="${service.id}">${escapeHtml(t("chooseTime"))}</button>
+        <button class="button button-primary" type="button" data-book="${service.id}">${escapeHtml(t("bookNow"))}</button>
       </article>
     `;
   }).join("");
@@ -163,7 +163,7 @@ function renderHealers() {
       <div class="healer-info">
         <h3>${escapeHtml(healer.name)}</h3>
         ${healer.title ? `<p class="healer-title">${escapeHtml(healer.title)}</p>` : ""}
-        ${healer.bio ? `<p class="healer-bio">${escapeHtml(healer.bio)}</p>` : ""}
+        ${healer.bio ? `<p class="healer-bio">${escapeHtml(translations[language].healerBios?.[healer.bio] || healer.bio)}</p>` : ""}
       </div>
     </article>
   `).join("");
@@ -228,6 +228,12 @@ function renderSetupNotice() {
   const setupNotice = document.querySelector("#setup-notice");
   setupNotice.textContent = setupItems.join(" ");
   setupNotice.hidden = setupItems.length === 0;
+  document.querySelector("#booking-payment-note").textContent = catalog.manualPaymentReady
+    ? t("manualBookingPaymentNote")
+    : t("bookingRequestNote");
+  document.querySelector("#booking-submit").textContent = catalog.manualPaymentReady
+    ? t("continueManualPayment")
+    : t("submitBookingRequest");
 }
 
 async function loadCatalog() {
@@ -296,10 +302,6 @@ function updateBookingDetails(serviceId) {
 }
 
 function openBooking(serviceId) {
-  if (!catalog.manualPaymentReady) {
-    showToast(t("checkoutDisabled"));
-    return;
-  }
   if (!healers.length) {
     showToast(t("sessionCheckoutUnavailable"));
     return;
@@ -337,8 +339,24 @@ async function beginManualCheckout(payload, errorElement) {
     form.querySelector(".manual-submit").disabled = false;
     document.querySelector("#manual-payment-details").hidden = false;
     document.querySelector("#manual-payment-status").textContent = "";
+    document.querySelector("#manual-payment-eyebrow").textContent =
+      t(order.paymentRequired === false ? "bookingRequestEyebrow" : "manualPaymentEyebrow");
+    document.querySelector("#manual-payment-title").textContent =
+      t(order.paymentRequired === false ? "bookingRequestTitle" : "completePayment");
     form.querySelector(".manual-reference-label").hidden = false;
     form.querySelector(".manual-submit").hidden = false;
+    if (order.paymentRequired === false) {
+      document.querySelector("#manual-payment-details").hidden = true;
+      form.querySelector(".manual-reference-label").hidden = true;
+      form.querySelector(".manual-submit").hidden = true;
+      document.querySelector("#manual-payment-status").textContent = t("bookingRequestSubmitted");
+      document.querySelector("#booking-dialog").close();
+      document.querySelector("#cart-dialog").close();
+      if (dialog.open) dialog.close();
+      dialog.showModal();
+      scheduleManualPaymentCheck();
+      return;
+    }
     document.querySelector("#payment-upi-id").textContent = order.upiId;
     document.querySelector("#payment-upi-id").href =
       `upi://pay?pa=${encodeURIComponent(order.upiId)}&pn=${encodeURIComponent("Shakti Spandana")}&am=${encodeURIComponent((order.amountPaise / 100).toFixed(2))}&cu=INR`;
@@ -371,7 +389,9 @@ async function checkManualPaymentStatus() {
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || t("manualReferenceError"));
     if (result.status === "pending_review") {
-      statusElement.textContent = t("paymentSubmitted");
+      statusElement.textContent = t(
+        result.paymentMethod === "manual_unconfigured" ? "bookingRequestSubmitted" : "paymentSubmitted",
+      );
       scheduleManualPaymentCheck();
       return;
     }

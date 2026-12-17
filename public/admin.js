@@ -170,10 +170,12 @@ async function loadPayments() {
             <p>${adminEscape(payment.customer_name)} · ${adminEscape(payment.status)}</p>
             <small>${payment.payment_method === "manual_upi" && payment.payment_reference
               ? `UPI reference ${adminEscape(payment.payment_reference)}`
-              : payment.payment_id ? `Payment ID ${adminEscape(payment.payment_id)}` : "Payment not verified"} · ${adminEscape(payment.created_at)}</small>
+              : payment.payment_method === "manual_unconfigured"
+                ? "Booking request — verify offline payment before confirming"
+                : payment.payment_id ? `Payment ID ${adminEscape(payment.payment_id)}` : "Payment not verified"} · ${adminEscape(payment.created_at)}</small>
           </div>
-          ${payment.payment_method === "manual_upi" && payment.status === "pending_review"
-            ? `<div class="admin-item-actions"><button type="button" data-approve-payment="${adminEscape(payment.id)}">Approve</button><button type="button" data-reject-payment="${adminEscape(payment.id)}">Reject</button></div>`
+          ${["manual_upi", "manual_unconfigured"].includes(payment.payment_method) && payment.status === "pending_review"
+            ? `<div class="admin-item-actions"><button type="button" data-approve-payment="${adminEscape(payment.id)}">${payment.payment_method === "manual_unconfigured" ? "Confirm after offline verification" : "Approve"}</button><button type="button" data-reject-payment="${adminEscape(payment.id)}">Reject</button></div>`
             : ""}
         </article>
       `).join("")
@@ -357,8 +359,8 @@ async function loadOrders() {
               ${address ? `<span class="order-address">${adminEscape(address.address)}, ${adminEscape(address.city)}, ${adminEscape(address.state)} ${adminEscape(address.pincode)}</span>` : ""}
             </div>
             <div class="admin-item-actions">
-              ${order.payment_method === "manual_upi" && order.status === "pending_review"
-                ? `<button type="button" data-approve-payment="${adminEscape(order.id)}">Approve payment</button><button type="button" data-reject-payment="${adminEscape(order.id)}">Reject payment</button>`
+              ${["manual_upi", "manual_unconfigured"].includes(order.payment_method) && order.status === "pending_review"
+                ? `<button type="button" data-approve-payment="${adminEscape(order.id)}">${order.payment_method === "manual_unconfigured" ? "Confirm after offline verification" : "Approve payment"}</button><button type="button" data-reject-payment="${adminEscape(order.id)}">${order.payment_method === "manual_unconfigured" ? "Reject request" : "Reject payment"}</button>`
                 : ""}
               ${shipButton}
             </div>

@@ -10,8 +10,8 @@
     <link rel="icon" href="/icons/favicon-32x32.png?v=3" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=3">
     <link rel="stylesheet" href="/styles.css?v=16">
-    <script src="/translations.js?v=3" defer></script>
-    <script src="/app.js?v=10" defer></script>
+    <script src="/translations.js?v=5" defer></script>
+    <script src="/app.js?v=12" defer></script>
   </head>
   <body>
     <div class="announcement" data-i18n="announcement">A gentle space to pause, reconnect, and return to yourself</div>
@@ -157,9 +157,9 @@
           <label><span data-i18n="phone">Phone</span><input name="phone" type="tel" autocomplete="tel" required maxlength="20"></label>
         </div>
         <label><span data-i18n="email">Email</span><input name="email" type="email" autocomplete="email" required maxlength="254"></label>
-        <p class="form-note" data-i18n="manualBookingPaymentNote">Your booking is confirmed after payment is verified.</p>
+        <p id="booking-payment-note" class="form-note" data-i18n="manualBookingPaymentNote">Your booking is confirmed after payment is verified.</p>
         <p class="form-error" role="status" aria-live="polite"></p>
-        <button class="button button-primary button-full" type="submit" data-i18n="continueManualPayment">Continue to payment</button>
+        <button id="booking-submit" class="button button-primary button-full" type="submit" data-i18n="continueManualPayment">Continue to payment</button>
       </form>
     </dialog>
 
@@ -194,8 +194,8 @@
     <dialog id="manual-payment-dialog" class="modal modal-manual-payment">
       <form id="manual-payment-form" class="modal-panel">
         <button class="modal-close" type="button" data-close="manual-payment-dialog" aria-label="Close" data-i18n-aria="close">×</button>
-        <p class="eyebrow" data-i18n="manualPaymentEyebrow">Manual UPI payment</p>
-        <h2 data-i18n="completePayment">Complete your payment</h2>
+        <p id="manual-payment-eyebrow" class="eyebrow" data-i18n="manualPaymentEyebrow">Manual UPI payment</p>
+        <h2 id="manual-payment-title" data-i18n="completePayment">Complete your payment</h2>
         <div id="manual-payment-details">
           <p class="form-note" data-i18n="upiInstructions">Scan the QR code or pay to this UPI ID. Enter the UTR/reference after payment.</p>
           <p class="form-note" data-i18n="paymentWindowNote">Please submit your payment reference within 15 minutes to hold this request.</p>

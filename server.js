@@ -919,14 +919,17 @@ app.post("/api/admin/bookings/:id/email", requireAdmin, async (req, res) => {
 app.post("/api/manual-checkout", checkoutLimiter, (req, res) => {
   releaseExpiredManualOrders();
   const upiId = savedSetting("upi_id");
-  if (!upiId) throw httpError(503, "Manual UPI payment is not set up yet. Please contact us.");
-
   const customer = parseCustomer(req.body && req.body.customer);
   const items = req.body && req.body.items && req.body.items.length
     ? parseItems(req.body.items)
     : [];
   const booking = req.body && req.body.booking ? parseManualBooking(req.body.booking) : null;
   if (!items.length && !booking) throw httpError(400, "Add a product or choose a Reiki session.");
+  if (!upiId && items.length) {
+    throw httpError(503, "UPI checkout is not configured yet. Product orders are unavailable.");
+  }
+  const paymentMethod = upiId ? "manual_upi" : "manual_unconfigured";
+  const initialStatus = upiId ? "pending" : "pending_review";
   const address = items.length ? parseAddress(req.body.address) : null;
   const shippingSetting = items.length
     ? db.prepare("SELECT value FROM settings WHERE key = 'shipping_fee_paise'").get()
@@ -948,8 +951,8 @@ app.post("/api/manual-checkout", checkoutLimiter, (req, res) => {
     db.prepare(`
       INSERT INTO orders
         (id, razorpay_order_id, customer_name, email, phone, address_json,
-          amount_paise, shipping_fee_paise, payment_method, stock_reserved, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'manual_upi', ?, ?)
+          amount_paise, shipping_fee_paise, status, payment_method, stock_reserved, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       internalId,
       `manual:${internalId}`,
@@ -959,6 +962,8 @@ app.post("/api/manual-checkout", checkoutLimiter, (req, res) => {
       address ? JSON.stringify(address) : null,
       amountPaise,
       shippingFeePaise,
+      initialStatus,
+      paymentMethod,
       items.length ? 1 : 0,
       createdAt,
     );
@@ -982,8 +987,8 @@ app.post("/api/manual-checkout", checkoutLimiter, (req, res) => {
     if (booking) {
       db.prepare(`
         INSERT INTO bookings
-          (order_id, service_id, service_name, healer_id, healer_name, starts_at, duration_minutes, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          (order_id, service_id, service_name, healer_id, healer_name, starts_at, duration_minutes, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         internalId,
         booking.id,
@@ -992,6 +997,7 @@ app.post("/api/manual-checkout", checkoutLimiter, (req, res) => {
         booking.healerName,
         booking.startsAt,
         booking.duration_minutes,
+        upiId ? "pending" : "review",
         createdAt,
       );
     }
@@ -1000,9 +1006,12 @@ app.post("/api/manual-checkout", checkoutLimiter, (req, res) => {
   res.status(201).json({
     orderId: internalId,
     amountPaise,
-    upiId,
-    upiInstructions: savedSetting("upi_instructions"),
-    upiQrPath: savedSetting("upi_qr_path"),
+    paymentRequired: Boolean(upiId),
+    ...(upiId ? {
+      upiId,
+      upiInstructions: savedSetting("upi_instructions"),
+      upiQrPath: savedSetting("upi_qr_path"),
+    } : {}),
   });
 });
 
@@ -1043,13 +1052,16 @@ app.get("/api/manual-payments/:id", (req, res) => {
   const orderId = requireText(req.params.id, "Order ID", 50);
   releaseExpiredManualOrders();
   const order = db.prepare("SELECT id, status, amount_paise, payment_method FROM orders WHERE id = ?").get(orderId);
-  if (!order || order.payment_method !== "manual_upi") throw httpError(404, "Payment request not found.");
+  if (!order || !["manual_upi", "manual_unconfigured"].includes(order.payment_method)) {
+    throw httpError(404, "Payment request not found.");
+  }
   const booking = db.prepare(`
     SELECT service_name, healer_name, starts_at
     FROM bookings WHERE order_id = ?
   `).get(orderId);
   res.json({
     status: order.status,
+    paymentMethod: order.payment_method,
     amountPaise: order.amount_paise,
     booking: booking || null,
   });
@@ -1058,17 +1070,25 @@ app.get("/api/manual-payments/:id", (req, res) => {
 app.post("/api/admin/orders/:id/payment/approve", requireAdmin, async (req, res) => {
   const orderId = requireText(req.params.id, "Order ID", 50);
   const approve = db.transaction(() => {
-    const order = db.prepare("SELECT * FROM orders WHERE id = ? AND payment_method = 'manual_upi'").get(orderId);
+    const order = db.prepare(`
+      SELECT * FROM orders
+      WHERE id = ? AND payment_method IN ('manual_upi', 'manual_unconfigured')
+    `).get(orderId);
     if (!order) throw httpError(404, "Manual payment not found.");
     if (order.status !== "pending_review") throw httpError(409, "Only payments awaiting verification can be approved.");
-    if (!order.payment_reference) throw httpError(409, "This payment has no UPI reference to verify.");
+    if (order.payment_method === "manual_upi" && !order.payment_reference) {
+      throw httpError(409, "This payment has no UPI reference to verify.");
+    }
+    if (order.payment_method === "manual_unconfigured" && order.address_json) {
+      throw httpError(409, "Product orders cannot be approved without configured UPI checkout.");
+    }
     if (order.address_json && !order.stock_reserved) {
       throw httpError(409, "The product stock reservation is missing. Do not approve this order.");
     }
     db.prepare(`
       UPDATE orders SET status = 'paid', payment_id = ?, stock_reserved = 0
       WHERE id = ? AND status = 'pending_review'
-    `).run(`manual_upi:${orderId}`, orderId);
+    `).run(`${order.payment_method}:${orderId}`, orderId);
     db.prepare("UPDATE bookings SET status = 'confirmed' WHERE order_id = ?").run(orderId);
     return { hasBooking: Boolean(db.prepare("SELECT 1 FROM bookings WHERE order_id = ?").get(orderId)), hasItems: Boolean(order.address_json) };
   });
@@ -1081,7 +1101,10 @@ app.post("/api/admin/orders/:id/payment/approve", requireAdmin, async (req, res)
 app.post("/api/admin/orders/:id/payment/reject", requireAdmin, (req, res) => {
   const orderId = requireText(req.params.id, "Order ID", 50);
   const reject = db.transaction(() => {
-    const order = db.prepare("SELECT * FROM orders WHERE id = ? AND payment_method = 'manual_upi'").get(orderId);
+    const order = db.prepare(`
+      SELECT * FROM orders
+      WHERE id = ? AND payment_method IN ('manual_upi', 'manual_unconfigured')
+    `).get(orderId);
     if (!order) throw httpError(404, "Manual payment not found.");
     if (order.status !== "pending_review") throw httpError(409, "Only payments awaiting verification can be rejected.");
     if (order.stock_reserved) {
