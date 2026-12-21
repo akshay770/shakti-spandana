@@ -3,19 +3,19 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#fff7ed">
+    <meta name="theme-color" content="#1a1c50">
     <meta name="description" content="Book a Reiki session and explore crystals, mindful reading, and Reiki self-care from Shakti Spandana." data-i18n-content="metaDescription">
     <title data-i18n="pageTitle">Shakti Spandana — Awaken Your Energy</title>
     <link rel="icon" href="/icons/favicon.ico?v=3" sizes="any">
     <link rel="icon" href="/icons/favicon-32x32.png?v=3" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=3">
-    <link rel="stylesheet" href="/styles.css?v=16">
-    <script src="/translations.js?v=5" defer></script>
-    <script src="/app.js?v=12" defer></script>
+    <link rel="stylesheet" href="/styles.css?v=19">
+    <script src="/translations.js?v=7" defer></script>
+    <script src="/app.js?v=14" defer></script>
   </head>
-  <body>
+  <body class="storefront">
     <div class="announcement" data-i18n="announcement">A gentle space to pause, reconnect, and return to yourself</div>
-    <header class="site-header">
+    <header class="site-header on-dark">
       <a class="brand" href="#home" aria-label="Shakti Spandana home" data-i18n-aria="brandHome">
         <img src="/icons/icon-192.png?v=3" alt="">
         <span><strong>Shakti Spandana</strong><small data-i18n="brandTagline">शक्ति स्पंदना</small></span>
@@ -32,7 +32,7 @@
     </header>
 
     <main>
-      <section id="home" class="hero">
+      <section id="home" class="hero on-dark">
         <div class="hero-copy">
           <p class="eyebrow" data-i18n="heroEyebrow">A moment for your inner balance</p>
           <h1 data-i18n-html="heroTitle">Awaken your energy.<br><em>Embrace your Shakti.</em></h1>
@@ -43,15 +43,11 @@
           </div>
           <div class="hero-note"><span class="sun-mark" aria-hidden="true">✦</span> <span data-i18n="heroNote">Gentle, personal, and guided at your pace.</span></div>
         </div>
-        <div class="hero-art">
-          <div class="halo halo-one"></div>
-          <div class="halo halo-two"></div>
+        <div class="hero-stage">
+          <div id="hero-tiles" class="hero-tiles" aria-hidden="true"></div>
           <div class="hero-photo-shell">
             <img class="hero-photo" src="/images/practitioner-hero.webp" alt="A Reiki practitioner holding a glowing light in a welcoming Reiki room" data-i18n-alt="heroAlt" fetchpriority="high">
-            <div class="hero-photo-badge">
-              <img src="/icons/favicon-48x48.png?v=3" alt="">
-              <span><strong>Shakti Spandana</strong><small data-i18n="heroSubtitle">Reiki & mindfulness</small></span>
-            </div>
+            <div class="hero-photo-badge"><strong>Shakti Spandana</strong><small data-i18n="heroSubtitle">Reiki & mindfulness</small></div>
           </div>
         </div>
         <a class="scroll-cue" href="#sessions" aria-label="Scroll to Reiki sessions" data-i18n-aria="scrollToSessions">↓</a>
@@ -59,10 +55,12 @@
       <p id="setup-notice" class="setup-notice" hidden></p>
 
       <section class="intro-strip" aria-label="Our offerings" data-i18n-aria="offerings">
-        <span data-i18n="offerSessions">Reiki sessions</span><i></i><span data-i18n="offerCrystals">Mindful crystals</span><i></i><span data-i18n="offerBooks">Books & self-care</span>
+        <a href="#sessions"><span class="icon-disc" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v3M5.6 5.6l1.8 1.8M18.4 5.6l-1.8 1.8M3 15c2.5 0 4 1.2 5.5 2.5h7C17 16.2 18.5 15 21 15M6 20.5h12"/><circle cx="12" cy="12" r="2.8"/></svg></span><span><strong data-i18n="offerSessions">Reiki sessions</strong><small data-i18n="offerSessionsNote">One-to-one time, at your pace</small></span></a>
+        <a href="#shop"><span class="icon-disc" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5 17 8l-5 13.5L7 8zM7 8h10M12 8v13.5"/></svg></span><span><strong data-i18n="offerCrystals">Mindful crystals</strong><small data-i18n="offerCrystalsNote">For your altar or quiet corner</small></span></a>
+        <a href="#shop"><span class="icon-disc" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3.5 4.8v13.4c3.5-.3 6.5.2 8.5 1.8 2-1.6 5-2.1 8.5-1.8V4.8C17 4.5 14 5 12 6.5zM12 6.5V20"/></svg></span><span><strong data-i18n="offerBooks">Books & self-care</strong><small data-i18n="offerBooksNote">For reflection between sessions</small></span></a>
       </section>
 
-      <section id="sessions" class="section section-sessions">
+      <section id="sessions" class="section section-sessions on-dark">
         <div class="section-heading">
           <p class="eyebrow" data-i18n="sessionEyebrow">Your time to reconnect</p>
           <h2 data-i18n="sessionTitle">Reiki, held with care</h2>
@@ -74,7 +72,7 @@
         <p class="wellness-note" data-i18n="wellnessNote">Reiki is offered as a complementary wellness practice and is not a substitute for medical advice, diagnosis, or treatment.</p>
       </section>
 
-      <section id="healers" class="section section-healers">
+      <section id="healers" class="section section-healers on-dark">
         <div class="section-heading">
           <p class="eyebrow" data-i18n="healersEyebrow">Meet your guides</p>
           <h2 data-i18n="healersTitle">Our healers</h2>
@@ -85,7 +83,7 @@
         </div>
       </section>
 
-      <section class="quote-band">
+      <section class="quote-band on-dark">
         <div class="quote-flower" aria-hidden="true">❋</div>
         <p data-i18n="quote">“Within stillness, there is space to listen.”</p>
         <span data-i18n="quoteCaption">A gentle reminder for your day</span>
@@ -105,7 +103,7 @@
         <div class="shop-bottom"><span data-i18n="shopNote">Every piece is an invitation to slow down.</span><button class="text-link cart-trigger" type="button"><span data-i18n="viewBag">View your bag</span> <span aria-hidden="true">→</span></button></div>
       </section>
 
-      <section id="story" class="story-section">
+      <section id="story" class="story-section on-dark">
         <div class="story-image">
           <img class="story-photo" src="/images/practitioner-story.webp" alt="A Reiki practitioner holding a softly glowing light in a peaceful outdoor setting" data-i18n-alt="storyAlt">
           <div class="story-image-note"><span data-i18n="presence">Presence</span><small data-i18n="careAtYourPace">Care at your pace</small></div>
@@ -118,21 +116,22 @@
         </div>
       </section>
 
-      <section class="closing-cta">
-        <div class="closing-lotus" aria-hidden="true">♧</div>
+      <section class="closing-cta on-dark">
+        <div class="closing-lotus" aria-hidden="true"><img src="/icons/icon-192.png?v=3" alt="" loading="lazy"></div>
         <p class="eyebrow" data-i18n="closingEyebrow">Your next gentle step</p>
         <h2 data-i18n="closingTitle">Make room for a little more ease.</h2>
         <a class="button button-light" href="#sessions" data-i18n="bookSession">Book a Reiki session</a>
       </section>
     </main>
 
-    <footer class="site-footer">
+    <footer class="site-footer on-dark">
       <a class="brand brand-footer" href="#home" aria-label="Shakti Spandana home" data-i18n-aria="brandHome">
-        <img src="/icons/favicon-48x48.png?v=3" alt="">
+        <img src="/icons/icon-192.png?v=3" alt="">
         <span><strong>Shakti Spandana</strong><small data-i18n="footerBrandTagline">Awaken Your Energy. Embrace Your Shakti.</small></span>
       </a>
       <p data-i18n="footerBody">Thoughtful moments for your everyday wellbeing.</p>
-      <div class="footer-links"><a href="#sessions" data-i18n="footerSessions">Sessions</a><a href="#shop" data-i18n="footerShop">Shop</a><a href="/admin" data-i18n="footerAdmin">Admin</a></div>
+      <div class="footer-icons"><a href="#sessions"><span class="icon-disc" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v3M5.6 5.6l1.8 1.8M18.4 5.6l-1.8 1.8M3 15c2.5 0 4 1.2 5.5 2.5h7C17 16.2 18.5 15 21 15M6 20.5h12"/><circle cx="12" cy="12" r="2.8"/></svg></span><span data-i18n="offerSessions">Reiki sessions</span></a><a href="#shop"><span class="icon-disc" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5 17 8l-5 13.5L7 8zM7 8h10M12 8v13.5"/></svg></span><span data-i18n="offerCrystals">Mindful crystals</span></a><a href="#shop"><span class="icon-disc" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3.5 4.8v13.4c3.5-.3 6.5.2 8.5 1.8 2-1.6 5-2.1 8.5-1.8V4.8C17 4.5 14 5 12 6.5zM12 6.5V20"/></svg></span><span data-i18n="offerBooks">Books & self-care</span></a></div>
+      <div class="footer-links"><a href="#sessions" data-i18n="footerSessions">Sessions</a><a href="#healers" data-i18n="navHealers">Our healers</a><a href="#story" data-i18n="navApproach">Our approach</a><a href="#shop" data-i18n="footerShop">Shop</a><a href="/admin" data-i18n="footerAdmin">Admin</a></div>
       <small class="copyright">© <span id="year"></span> Shakti Spandana</small>
     </footer>
 

@@ -106,15 +106,16 @@ function renderServices() {
       <article class="service-card">
         <figure class="service-photo">
           <img src="${escapeHtml(serviceImage(service, index))}" alt="${escapeHtml(t("serviceAlt", { name }))}" loading="lazy">
-          <span class="service-photo-number">0${index + 1}</span>
+          <h3>${escapeHtml(name)}</h3>
         </figure>
-        <h3>${escapeHtml(name)}</h3>
-        <p>${escapeHtml(description)}</p>
-        <div class="service-meta">
-          <span>${service.durationMinutes} ${escapeHtml(t("minutes"))}</span>
-          <strong>${currency.format(service.pricePaise / 100)}</strong>
+        <div class="service-body">
+          <p>${escapeHtml(description)}</p>
+          <div class="service-meta">
+            <span>${service.durationMinutes} ${escapeHtml(t("minutes"))}</span>
+            <strong>${currency.format(service.pricePaise / 100)}</strong>
+          </div>
+          <button class="button button-primary" type="button" data-book="${service.id}">${escapeHtml(t("bookNow"))}</button>
         </div>
-        <button class="button button-primary" type="button" data-book="${service.id}">${escapeHtml(t("bookNow"))}</button>
       </article>
     `;
   }).join("");
@@ -132,7 +133,7 @@ function renderProducts() {
     const category = categoryLabel(product.category);
     return `
       <article class="product-card">
-        <img class="product-photo" src="${escapeHtml(productImage(product))}" alt="${escapeHtml(t("productAlt", { category: category.toLowerCase() }))}" loading="lazy">
+        <div class="product-media"><img class="product-photo" src="${escapeHtml(productImage(product))}" alt="${escapeHtml(t("productAlt", { category: category.toLowerCase() }))}" loading="lazy"></div>
         <div class="product-info">
           <span class="product-category">${escapeHtml(category)}</span>
           <h3>${escapeHtml(name)}</h3>
@@ -149,6 +150,33 @@ function renderProducts() {
   }).join("");
 }
 
+// Decorative strip behind the hero portrait, built from the live catalog.
+function renderHeroTiles() {
+  const tiles = [
+    ...catalog.services.map((service, index) => ({
+      image: serviceImage(service, index),
+      name: localizedCatalogText(service, "services", "name"),
+    })),
+    ...catalog.products.map((product) => ({
+      image: productImage(product),
+      name: localizedCatalogText(product, "products", "name"),
+    })),
+  ];
+  const container = document.querySelector("#hero-tiles");
+  if (!tiles.length) {
+    container.innerHTML = "";
+    return;
+  }
+  // Each half must outrun a wide screen so the loop never shows a gap.
+  const half = [];
+  while (half.length < 16) half.push(...tiles);
+  const row = (items) => `<div class="tile-row">${[...items, ...items].map((tile) => `
+    <figure class="hero-tile"><img src="${escapeHtml(tile.image)}" alt=""><span>${escapeHtml(tile.name)}</span></figure>
+  `).join("")}</div>`;
+  const offset = Math.ceil(tiles.length / 2);
+  container.innerHTML = row(half) + row([...half.slice(offset), ...half.slice(0, offset)]);
+}
+
 function renderHealers() {
   const grid = document.querySelector("#healer-grid");
   if (!healers.length) {
@@ -157,13 +185,16 @@ function renderHealers() {
   }
   grid.innerHTML = healers.map((healer) => `
     <article class="healer-card">
-      ${healer.imagePath
+      <div class="healer-portrait">${healer.imagePath
         ? `<img class="healer-photo" src="${escapeHtml(healer.imagePath)}" alt="${escapeHtml(healer.name)}" loading="lazy">`
-        : `<div class="healer-photo" role="img" aria-label="${escapeHtml(healer.name)}"></div>`}
-      <div class="healer-info">
+        : `<div class="healer-photo" role="img" aria-label="${escapeHtml(healer.name)}"></div>`}</div>
+      <div class="healer-name">
         <h3>${escapeHtml(healer.name)}</h3>
         ${healer.title ? `<p class="healer-title">${escapeHtml(healer.title)}</p>` : ""}
+      </div>
+      <div class="healer-info">
         ${healer.bio ? `<p class="healer-bio">${escapeHtml(translations[language].healerBios?.[healer.bio] || healer.bio)}</p>` : ""}
+        <a class="text-link" href="#sessions">${escapeHtml(t("findSession"))} <span aria-hidden="true">→</span></a>
       </div>
     </article>
   `).join("");
@@ -243,6 +274,7 @@ async function loadCatalog() {
     catalog = await response.json();
     renderServices();
     renderProducts();
+    renderHeroTiles();
     renderCart();
     renderSetupNotice();
   } catch (error) {
@@ -446,6 +478,7 @@ document.querySelector("#language-toggle").addEventListener("click", () => {
   renderCart();
   renderSetupNotice();
   renderHealers();
+  renderHeroTiles();
 
   const serviceId = Number(document.querySelector("#booking-service-id").value);
   if (serviceId) updateBookingDetails(serviceId);
