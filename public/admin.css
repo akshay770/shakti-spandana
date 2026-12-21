@@ -1,8 +1,8 @@
-.admin-body { min-height: 100vh; background: var(--shell); }
-.admin-header { display: flex; align-items: center; justify-content: space-between; min-height: 72px; margin: 14px 3vw 0; padding: 10px max(5vw, 22px); border: 1px solid var(--line); border-radius: 999px; background: var(--paper); box-shadow: 0 14px 38px rgba(62,18,40,.12); }
+.admin-body { min-height: 100vh; background: var(--mist); }
+.admin-header { display: flex; align-items: center; justify-content: space-between; min-height: 72px; margin: 14px 3vw 0; padding: 10px max(5vw, 22px); border: 1px solid var(--line); border-radius: 999px; background: var(--paper); box-shadow: 0 14px 38px rgba(50,28,17,.12); }
 .admin-header .text-link { font-size: 14px; }
 .admin-main { width: min(1120px, calc(100% - 40px)); margin: 52px auto 90px; }
-.login-panel { width: min(100%, 430px); margin: 65px auto; padding: 38px; border: 1px solid var(--line); border-radius: 24px; background: var(--paper); box-shadow: 0 15px 50px rgba(62,18,40,.05); }
+.login-panel { width: min(100%, 430px); margin: 65px auto; padding: 38px; border: 1px solid var(--line); border-radius: 24px; background: var(--paper); box-shadow: 0 15px 50px rgba(50,28,17,.05); }
 .login-panel h1, .dashboard-heading h1 { margin-bottom: 8px; color: var(--brand); font-family: var(--display); font-size: 36px; font-weight: 650; }
 .login-panel > p:not(.eyebrow) { color: var(--muted); font-size: 15px; }
 .login-panel label { display: grid; gap: 7px; margin: 22px 0 12px; color: var(--brand); font-size: 14px; font-weight: 600; }
