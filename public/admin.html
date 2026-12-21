@@ -7,9 +7,9 @@
     <meta name="theme-color" content="#321c11">
     <title>Admin — Shakti Spandana</title>
     <link rel="icon" href="/icons/favicon.ico?v=3" sizes="any">
-    <link rel="stylesheet" href="/styles.css?v=21">
-    <link rel="stylesheet" href="/admin.css?v=9">
-    <script src="/admin.js?v=5" defer></script>
+    <link rel="stylesheet" href="/styles.css?v=25">
+    <link rel="stylesheet" href="/admin.css?v=12">
+    <script src="/admin.js?v=12" defer></script>
   </head>
   <body class="admin-body">
     <header class="admin-header">
@@ -33,18 +33,27 @@
 
       <section id="dashboard" class="dashboard" hidden>
         <div class="dashboard-heading">
-          <div><p class="eyebrow">Store overview</p><h1>Your offerings</h1></div>
+          <h1>Your store</h1>
           <button id="logout-button" class="button button-outline" type="button">Sign out</button>
         </div>
         <nav class="admin-tabs" aria-label="Admin sections">
-          <button class="is-active" type="button" data-tab="products">Products</button>
+          <button class="is-active" type="button" data-tab="overview">Overview</button>
+          <button type="button" data-tab="orders">Orders <span id="orders-badge" class="tab-badge" hidden></span></button>
+          <button type="button" data-tab="bookings">Bookings <span id="bookings-badge" class="tab-badge" hidden></span></button>
+          <button type="button" data-tab="products">Products</button>
           <button type="button" data-tab="services">Reiki sessions</button>
           <button type="button" data-tab="healers">Healers</button>
-          <button type="button" data-tab="orders">Orders & bookings</button>
-          <button type="button" data-tab="payments">Payments</button>
           <button type="button" data-tab="settings">Settings</button>
         </nav>
-        <section id="products-panel" class="admin-panel">
+        <section id="overview-panel" class="admin-panel">
+          <div id="overview-stats" class="overview-stats"></div>
+          <div class="overview-columns">
+            <div><h2 class="subsection-title">Needs your attention</h2><div id="overview-orders" class="admin-list"></div></div>
+            <div><h2 class="subsection-title">Upcoming sessions</h2><div id="overview-bookings" class="admin-list"></div></div>
+          </div>
+          <div id="overview-setup"></div>
+        </section>
+        <section id="products-panel" class="admin-panel" hidden>
           <div class="panel-heading"><div><h2>Products</h2><p>Add or update crystals, books, and Reiki self-care products.</p></div><button class="button button-primary" type="button" data-new="product">Add product</button></div>
           <form id="product-form" class="admin-form" hidden>
             <h3 id="product-form-title">Add a product</h3>
@@ -71,6 +80,15 @@
             <p class="admin-message" role="status" aria-live="polite"></p>
             <div class="form-actions"><button class="button button-primary" type="submit">Save product</button><button class="button button-outline" type="button" data-cancel="product">Cancel</button></div>
           </form>
+          <div class="list-tools">
+            <input id="product-search" type="search" placeholder="Search products" aria-label="Search products">
+            <select id="product-show" aria-label="Show products">
+              <option value="visible">In the shop</option>
+              <option value="low">Low or out of stock</option>
+              <option value="hidden">Hidden</option>
+              <option value="all">All products</option>
+            </select>
+          </div>
           <div id="product-list" class="admin-list"></div>
         </section>
 
@@ -130,39 +148,51 @@
         </section>
 
         <section id="orders-panel" class="admin-panel" hidden>
-          <div class="panel-heading"><div><h2>Orders & bookings</h2><p>Review recent activity and shipping status.</p></div><button id="refresh-orders" class="button button-outline" type="button">Refresh</button></div>
+          <div class="panel-heading"><div><h2>Orders</h2><p>Product orders and their payment and delivery.</p></div><button class="button button-outline" type="button" data-refresh>Refresh</button></div>
+          <div class="list-tools">
+            <input id="order-search" type="search" placeholder="Search name, phone or order number" aria-label="Search orders">
+            <select id="order-show" aria-label="Show orders">
+              <option value="open">Hide unpaid and expired</option>
+              <option value="action">Waiting for you</option>
+              <option value="paid">Paid</option>
+              <option value="all">All orders</option>
+            </select>
+          </div>
           <div id="order-list" class="admin-list"></div>
-          <h2 class="subsection-title">Reiki bookings</h2>
+        </section>
+        <section id="bookings-panel" class="admin-panel" hidden>
+          <div class="panel-heading"><div><h2>Bookings</h2><p>Reiki sessions your customers have booked.</p></div><button class="button button-outline" type="button" data-refresh>Refresh</button></div>
+          <div class="list-tools">
+            <select id="booking-show" aria-label="Show bookings">
+              <option value="upcoming">Upcoming</option>
+              <option value="past">Past</option>
+              <option value="all">All, including unpaid</option>
+            </select>
+          </div>
           <div id="booking-list" class="admin-list"></div>
         </section>
-        <section id="payments-panel" class="admin-panel" hidden>
-          <div class="panel-heading"><div><h2>Payments</h2><p>Review UPI references and verify manual payments.</p></div><button id="refresh-payments" class="button button-outline" type="button">Refresh</button></div>
-          <div id="payment-configuration" class="payments-status" aria-live="polite"></div>
-          <p class="form-note">Customers submit their UPI UTR here for manual verification. Approve only after confirming the payment in your UPI/bank account.</p>
-          <h2 class="subsection-title">Recent payment activity</h2>
-          <div id="payment-list" class="admin-list"></div>
-        </section>
         <section id="settings-panel" class="admin-panel" hidden>
-          <div class="panel-heading"><div><h2>Store settings</h2><p>Set the product shipping fee and manual UPI payment details.</p></div></div>
-          <form id="settings-form" class="admin-form settings-form">
+          <div class="panel-heading"><div><h2>Settings</h2><p>Online payment and delivery.</p></div></div>
+          <form id="razorpay-form" class="admin-form" autocomplete="off">
+            <h3>Online payment (Razorpay)</h3>
+            <p id="razorpay-status" class="form-note"></p>
             <div class="admin-form-grid">
-              <label>Flat shipping fee (₹)<input name="shippingFee" type="number" min="0" max="10000000" step="0.01" required></label>
-              <label>UPI ID<input name="upiId" maxlength="100" placeholder="name@bank"></label>
-              <label class="wide-field">Payment instructions<textarea name="upiInstructions" rows="3" maxlength="500" placeholder="Optional instructions shown at checkout"></textarea></label>
+              <label>Key ID<input name="keyId" maxlength="60" placeholder="rzp_live_…" autocomplete="off" spellcheck="false" required></label>
+              <label>Key Secret<input name="keySecret" type="password" maxlength="100" autocomplete="new-password"></label>
             </div>
-            <div class="image-control">
-              <label>UPI QR code (JPG, PNG, WebP, or AVIF; max 5 MB)<input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/avif"></label>
-              <div class="image-preview" hidden>
-                <img alt="UPI QR preview">
-                <div>
-                  <span class="image-preview-label"></span>
-                  <label class="remove-image-label" hidden><input name="removeImage" type="checkbox"> Remove current QR code</label>
-                </div>
-              </div>
-            </div>
-            <p class="form-note">UPI ID is required to enable checkout. Add a QR code if you want customers to scan it. The shipping fee is charged only on product orders; enter 0 for free shipping.</p>
             <p class="admin-message" role="status" aria-live="polite"></p>
-            <button class="button button-primary" type="submit">Save settings</button>
+            <button class="button button-primary" type="submit">Check and save</button>
+          </form>
+          <form id="delhivery-form" class="admin-form" autocomplete="off">
+            <h3>Delivery (Delhivery)</h3>
+            <p id="delhivery-status" class="form-note"></p>
+            <div class="admin-form-grid">
+              <label>API token<input name="token" type="password" maxlength="200" autocomplete="new-password"></label>
+              <label>Pickup location name<input name="pickupName" maxlength="100" required></label>
+            </div>
+            <p class="form-note">Both are in Delhivery One, under Settings: API Setup and Pickup Locations. Type the pickup location name exactly as it is there.</p>
+            <p class="admin-message" role="status" aria-live="polite"></p>
+            <button class="button button-primary" type="submit">Check and save</button>
           </form>
         </section>
       </section>

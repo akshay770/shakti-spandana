@@ -15,6 +15,10 @@ const adminCurrency = (paise) => new Intl.NumberFormat("en-IN", {
 let products = [];
 let services = [];
 let healers = [];
+let orders = [];
+let bookings = [];
+let settings = null;
+const lowStockLimit = 3;
 let adminToastTimer;
 const imagePreviewState = new WeakMap();
 
@@ -47,33 +51,220 @@ function showDashboard() {
   loadServices();
   loadHealers();
   loadSettings();
+  loadOrders();
+}
+
+const orderStatus = {
+  pending: ["Not paid yet", "muted"],
+  pending_review: ["Waiting for you", "action"],
+  paid: ["Paid", "good"],
+  paid_review: ["Paid, please check", "action"],
+  rejected: ["Rejected", "muted"],
+  expired: ["Expired", "muted"],
+};
+const bookingStatus = {
+  pending: ["Not paid yet", "muted"],
+  review: ["Waiting for you", "action"],
+  confirmed: ["Confirmed", "good"],
+  rejected: ["Rejected", "muted"],
+  expired: ["Expired", "muted"],
+};
+const shippingStatus = {
+  not_started: "Not sent yet",
+  pending: "Ready to send",
+  needs_setup: "Send it yourself (Delhivery is not connected)",
+  needs_review: "Check stock before sending",
+  created: "Shipment created in Delhivery",
+  error: "Delhivery could not take this order",
+};
+
+function statusPill([label, tone]) {
+  return `<span class="status-pill is-${tone}">${label}</span>`;
+}
+
+function formatDate(value, options) {
+  const date = new Date(value.length === 16 ? `${value}:00+05:30` : value);
+  return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", ...options }).format(date);
+}
+
+const formatDay = (value) => formatDate(value, { day: "numeric", month: "short", year: "numeric" });
+const formatSession = (value) => formatDate(value, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const needsAction = (order) => order.status === "pending_review" || order.status === "paid_review";
+const isUpcoming = (booking) => ["confirmed", "review"].includes(booking.status)
+  && new Date(`${booking.starts_at}:00+05:30`).getTime() + booking.duration_minutes * 60000 > Date.now();
+
+function contactLinks(customer) {
+  const digits = customer.phone.replace(/\D/g, "");
+  const whatsapp = digits.length === 10 ? `91${digits}` : digits;
+  return `
+    <a href="tel:${adminEscape(customer.phone)}">Call</a>
+    <a href="https://wa.me/${whatsapp}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+    <a href="mailto:${adminEscape(customer.email)}">Email</a>
+  `;
+}
+
+function approvalButtons(order) {
+  if (order.payment_method !== "manual_unconfigured" || order.status !== "pending_review") return "";
+  return `
+    <button class="is-primary" type="button" data-approve-payment="${adminEscape(order.id)}">Payment received</button>
+    <button type="button" data-reject-payment="${adminEscape(order.id)}">Reject</button>
+  `;
+}
+
+function paymentLine(order) {
+  if (order.payment_method === "manual_unconfigured") return "Contact the customer to collect payment";
+  if (order.payment_id && order.payment_method === "razorpay") return `Razorpay payment ${adminEscape(order.payment_id)}`;
+  return "";
+}
+
+function orderCard(order) {
+  const address = order.address_json ? JSON.parse(order.address_json) : null;
+  const items = (order.items || []).map((item) => `${adminEscape(item.name)} × ${item.quantity}`).join(", ");
+  const booking = bookings.find((item) => item.order_id === order.id);
+  const paid = order.status === "paid" || order.status === "paid_review";
+  const payment = paymentLine(order);
+  return `
+    <article class="admin-item">
+      <div>
+        <h3>${adminEscape(order.customer_name)} ${statusPill(orderStatus[order.status] || [adminEscape(order.status), "muted"])}</h3>
+        <p>${items || (booking ? `${adminEscape(booking.service_name)}, ${formatSession(booking.starts_at)}` : "Reiki session")}</p>
+        <p><strong>${adminCurrency(order.amount_paise)}</strong>${address ? ` (${order.shipping_fee_paise ? `includes ${adminCurrency(order.shipping_fee_paise)} shipping` : "no shipping fee added"})` : ""}</p>
+        ${address ? `<p>${adminEscape(address.address)}, ${adminEscape(address.city)}, ${adminEscape(address.state)} ${adminEscape(address.pincode)}</p>` : ""}
+        ${address && paid ? `<p>Delivery: ${adminEscape(shippingStatus[order.shipment_status] || order.shipment_status)}${order.shipment_tracking ? `, waybill <a href="https://www.delhivery.com/track-v2/package/${encodeURIComponent(order.shipment_tracking)}" target="_blank" rel="noopener">${adminEscape(order.shipment_tracking)}</a>` : ""}${order.shipment_error ? `. ${adminEscape(order.shipment_error)}` : ""}</p>` : ""}
+        <small>${payment ? `${payment} · ` : ""}${formatDay(order.created_at)} · Order ${adminEscape(order.id.slice(0, 8))}</small>
+      </div>
+      <div class="admin-item-actions">
+        ${approvalButtons(order)}
+        ${address && paid && settings?.delhivery.configured && ["error", "pending", "not_started", "needs_setup"].includes(order.shipment_status) ? `<button type="button" data-ship="${adminEscape(order.id)}">Send with Delhivery</button>` : ""}
+        ${contactLinks(order)}
+      </div>
+    </article>
+  `;
+}
+
+function bookingCard(booking) {
+  const order = orders.find((item) => item.id === booking.order_id);
+  return `
+    <article class="admin-item">
+      <div>
+        <h3>${formatSession(booking.starts_at)} ${statusPill(bookingStatus[booking.status] || [adminEscape(booking.status), "muted"])}</h3>
+        <p><strong>${adminEscape(booking.customer_name)}</strong>, ${adminEscape(booking.phone)}</p>
+        <p>${adminEscape(booking.service_name)}, ${booking.duration_minutes} minutes with ${adminEscape(booking.healer_name || "healer to be assigned")}</p>
+        ${booking.status === "confirmed" ? `<small>${booking.email_status === "sent" ? "Confirmation email sent" : "Confirmation email not sent. Please message the customer."}</small>` : ""}
+      </div>
+      <div class="admin-item-actions">
+        ${order ? approvalButtons(order) : ""}
+        ${booking.status === "confirmed" && booking.email_status !== "sent" ? `<button type="button" data-email="${booking.id}">Send email</button>` : ""}
+        ${contactLinks(booking)}
+      </div>
+    </article>
+  `;
+}
+
+function renderOverview() {
+  const month = new Date().toISOString().slice(0, 7);
+  const paidThisMonth = orders.filter((order) => ["paid", "paid_review"].includes(order.status) && order.created_at.startsWith(month));
+  const waiting = orders.filter(needsAction);
+  const upcoming = bookings.filter(isUpcoming).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const lowStock = products.filter((product) => product.active && product.stock <= lowStockLimit);
+  const waitingOrders = waiting.filter((order) => order.address_json).length;
+  for (const [id, count] of [["#orders-badge", waitingOrders], ["#bookings-badge", waiting.length - waitingOrders]]) {
+    const badge = document.querySelector(id);
+    badge.textContent = String(count);
+    badge.hidden = !count;
+  }
+
+  document.querySelector("#overview-stats").innerHTML = [
+    [waitingOrders || !waiting.length ? "orders" : "bookings", waiting.length, "Waiting for you"],
+    ["bookings", upcoming.length, "Upcoming sessions"],
+    ["products", lowStock.length, "Low or out of stock"],
+    ["orders", adminCurrency(paidThisMonth.reduce((total, order) => total + order.amount_paise, 0)), "Paid orders this month"],
+  ].map(([tab, value, label]) => `<button type="button" data-go="${tab}"><strong>${value}</strong><span>${label}</span></button>`).join("");
+  document.querySelector("#overview-orders").innerHTML = waiting.slice(0, 5).map(orderCard).join("")
+    || '<p class="admin-empty">Nothing is waiting. New orders and requests appear here.</p>';
+  document.querySelector("#overview-bookings").innerHTML = upcoming.slice(0, 5).map(bookingCard).join("")
+    || '<p class="admin-empty">No upcoming sessions.</p>';
+
+  if (!settings) return;
+  const steps = [
+    [settings.razorpay.configured && !settings.razorpay.testMode, settings.razorpay.testMode
+      ? "Razorpay is in test mode. Add your live keys to receive real payments."
+      : "Add your Razorpay keys so customers can pay online. Until then you receive order requests."],
+  ].filter(([done]) => !done);
+  document.querySelector("#overview-setup").innerHTML = steps.length ? `
+    <h2 class="subsection-title">Finish setting up</h2>
+    <div class="setup-steps">${steps.map(([, text]) => `<p>${text}</p>`).join("")}<button class="button button-primary" type="button" data-go="settings">Open settings</button></div>
+  ` : "";
+}
+
+function showTab(name) {
+  document.querySelectorAll(".admin-tabs button").forEach((tab) => tab.classList.toggle("is-active", tab.dataset.tab === name));
+  document.querySelectorAll(".admin-panel").forEach((panel) => {
+    panel.hidden = panel.id !== `${name}-panel`;
+  });
+  if (["overview", "orders", "bookings"].includes(name)) loadOrders();
+}
+
+function renderProductList() {
+  const search = document.querySelector("#product-search").value.trim().toLowerCase();
+  const show = document.querySelector("#product-show").value;
+  const visible = products.filter((product) => product.name.toLowerCase().includes(search) && ({
+    visible: product.active,
+    low: product.active && product.stock <= lowStockLimit,
+    hidden: !product.active,
+    all: true,
+  }[show]));
+  document.querySelector("#product-list").innerHTML = visible.map((product) => `
+    <article class="admin-item">
+      <div class="admin-item-content">
+        ${product.image_path ? `<img class="admin-item-image" src="${adminEscape(product.image_path)}" alt="" loading="lazy">` : ""}
+        <div>
+          <h3>${adminEscape(product.name)}${product.active ? "" : ` ${statusPill(["Hidden", "muted"])}`}${product.active && product.stock <= lowStockLimit ? ` ${statusPill([product.stock ? "Low stock" : "Out of stock", "action"])}` : ""}</h3>
+          <p>${adminCurrency(product.price_paise)}</p>
+        </div>
+      </div>
+      <div class="admin-item-actions">
+        <label class="stock-field">Stock <input type="number" min="0" max="10000" step="1" value="${product.stock}" data-stock="${product.id}"></label>
+        <button type="button" data-edit-product="${product.id}">Edit</button>
+        <button type="button" data-toggle-product="${product.id}">${product.active ? "Hide" : "Show in shop"}</button>
+        <button class="is-danger" type="button" data-delete="products" data-id="${product.id}">Delete</button>
+      </div>
+    </article>
+  `).join("") || `<p class="admin-empty">${products.length ? "No products match." : "No products yet. Add one to start building your shop."}</p>`;
 }
 
 async function loadProducts() {
   try {
-    const result = await adminFetch("/api/admin/products");
-    products = result.products;
-    document.querySelector("#product-list").innerHTML = products.length
-      ? products.map((product) => `
-        <article class="admin-item">
-          <div class="admin-item-content">
-            ${product.image_path ? `<img class="admin-item-image" src="${adminEscape(product.image_path)}" alt="">` : ""}
-            <div>
-              <h3>${adminEscape(product.name)}</h3>
-              <p>${adminEscape(product.description)}</p>
-              <small>${adminEscape(product.category)} · ${adminCurrency(product.price_paise)} · ${product.stock} in stock · ${product.active ? "Visible" : "Archived"}</small>
-            </div>
-          </div>
-          <div class="admin-item-actions">
-            <button type="button" data-edit-product="${product.id}">Edit</button>
-            ${product.active ? `<button type="button" data-archive-product="${product.id}">Archive</button>` : ""}
-          </div>
-        </article>
-      `).join("")
-      : '<p class="admin-empty">No products yet. Add one to start building your shop.</p>';
+    products = (await adminFetch("/api/admin/products")).products;
+    renderProductList();
+    renderOverview();
   } catch (error) {
     document.querySelector("#product-list").innerHTML = `<p class="admin-empty">${adminEscape(error.message)}</p>`;
   }
+}
+
+async function quickSaveProduct(id, changes, message) {
+  try {
+    // Start from the latest copy so a sale made meanwhile is not overwritten.
+    products = (await adminFetch("/api/admin/products")).products;
+    const product = { ...products.find((item) => item.id === id), ...changes };
+    await adminFetch(`/api/admin/products/${id}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        name: product.name,
+        category: product.category,
+        description: product.description,
+        price: product.price_paise / 100,
+        stock: product.stock,
+        weightGrams: product.weight_grams,
+        active: Boolean(product.active),
+      }),
+    });
+    showAdminToast(message);
+  } catch (error) {
+    showAdminToast(error.message);
+  }
+  await loadProducts();
 }
 
 async function loadServices() {
@@ -88,12 +279,13 @@ async function loadServices() {
             <div>
               <h3>${adminEscape(service.name)}</h3>
               <p>${adminEscape(service.description)}</p>
-              <small>${service.duration_minutes} minutes · ${adminCurrency(service.price_paise)} · ${service.active ? "Visible" : "Archived"}</small>
+              <small>${service.duration_minutes} minutes · ${adminCurrency(service.price_paise)} · ${service.active ? "Visible" : "Hidden"}</small>
             </div>
           </div>
           <div class="admin-item-actions">
             <button type="button" data-edit-service="${service.id}">Edit</button>
-            ${service.active ? `<button type="button" data-archive-service="${service.id}">Archive</button>` : ""}
+            ${service.active ? `<button type="button" data-archive-service="${service.id}">Hide</button>` : ""}
+            <button class="is-danger" type="button" data-delete="services" data-id="${service.id}">Delete</button>
           </div>
         </article>
       `).join("")
@@ -115,12 +307,13 @@ async function loadHealers() {
             <div>
               <h3>${adminEscape(healer.name)}</h3>
               <p>${adminEscape(healer.title || healer.bio)}</p>
-              <small>${healer.active ? "Visible to customers" : "Archived"}</small>
+              <small>${healer.active ? "Visible to customers" : "Hidden"}</small>
             </div>
           </div>
           <div class="admin-item-actions">
             <button type="button" data-edit-healer="${healer.id}">Edit</button>
-            ${healer.active ? `<button type="button" data-archive-healer="${healer.id}">Archive</button>` : ""}
+            ${healer.active ? `<button type="button" data-archive-healer="${healer.id}">Hide</button>` : ""}
+            <button class="is-danger" type="button" data-delete="healers" data-id="${healer.id}">Delete</button>
           </div>
         </article>
       `).join("")
@@ -131,59 +324,41 @@ async function loadHealers() {
 }
 
 async function loadSettings() {
-  const form = document.querySelector("#settings-form");
   try {
-    const result = await adminFetch("/api/admin/settings");
-    form.elements.namedItem("shippingFee").value = result.shippingFeePaise === null
-      ? ""
-      : String(result.shippingFeePaise / 100);
-    form.elements.namedItem("upiId").value = result.upiId;
-    form.elements.namedItem("upiInstructions").value = result.upiInstructions;
-    setImagePreview(form, result.upiQrPath);
-    setFormMessage(
-      form,
-      result.shippingFeePaise === null ? "Shipping fee is not configured." : "",
-    );
+    settings = await adminFetch("/api/admin/settings");
+    renderRazorpayStatus();
+    renderDelhiveryStatus();
+    renderOrders();
+    renderOverview();
   } catch (error) {
-    setFormMessage(form, error.message);
+    showAdminToast(error.message);
   }
 }
 
-async function loadPayments() {
-  const configuration = document.querySelector("#payment-configuration");
-  const paymentList = document.querySelector("#payment-list");
-  configuration.innerHTML = '<p class="admin-empty">Checking payment configuration…</p>';
-  paymentList.innerHTML = '<p class="admin-empty">Loading payment activity…</p>';
-  try {
-    const result = await adminFetch("/api/admin/payments");
-    configuration.innerHTML = `
-      <article class="payment-status-card">
-        <span>Manual UPI payments</span>
-        <strong class="${result.manualPaymentReady ? "is-ready" : "is-pending"}">${result.manualPaymentReady ? "UPI ID configured" : "Add a UPI ID in Store settings"}</strong>
-      </article>
-    `;
-    paymentList.innerHTML = result.payments.length
-      ? result.payments.map((payment) => `
-        <article class="admin-item">
-          <div>
-            <h3>Order ${adminEscape(payment.id.slice(0, 8))} · ${adminCurrency(payment.amount_paise)}</h3>
-            <p>${adminEscape(payment.customer_name)} · ${adminEscape(payment.status)}</p>
-            <small>${payment.payment_method === "manual_upi" && payment.payment_reference
-              ? `UPI reference ${adminEscape(payment.payment_reference)}`
-              : payment.payment_method === "manual_unconfigured"
-                ? "Booking request — verify offline payment before confirming"
-                : payment.payment_id ? `Payment ID ${adminEscape(payment.payment_id)}` : "Payment not verified"} · ${adminEscape(payment.created_at)}</small>
-          </div>
-          ${["manual_upi", "manual_unconfigured"].includes(payment.payment_method) && payment.status === "pending_review"
-            ? `<div class="admin-item-actions"><button type="button" data-approve-payment="${adminEscape(payment.id)}">${payment.payment_method === "manual_unconfigured" ? "Confirm after offline verification" : "Approve"}</button><button type="button" data-reject-payment="${adminEscape(payment.id)}">Reject</button></div>`
-            : ""}
-        </article>
-      `).join("")
-      : '<p class="admin-empty">No payment activity yet.</p>';
-  } catch (error) {
-    configuration.innerHTML = `<p class="admin-empty">${adminEscape(error.message)}</p>`;
-    paymentList.innerHTML = "";
-  }
+function renderRazorpayStatus() {
+  const { razorpay } = settings;
+  const form = document.querySelector("#razorpay-form");
+  form.elements.keyId.value = razorpay.keyId;
+  form.elements.keySecret.value = "";
+  form.elements.keySecret.placeholder = razorpay.configured ? "Saved. Leave blank to keep it." : "";
+  document.querySelector("#razorpay-status").innerHTML = !razorpay.configured
+    ? `${statusPill(["Not connected", "action"])} Customers can send order requests until you add your keys.`
+    : razorpay.testMode
+      ? `${statusPill(["Test mode", "action"])} Payments are not real. Add your live keys when you are ready.`
+      : `${statusPill(["Connected", "good"])} Customers can pay online.`;
+}
+
+function renderDelhiveryStatus() {
+  const { delhivery } = settings;
+  const form = document.querySelector("#delhivery-form");
+  form.elements.pickupName.value = delhivery.pickupName || "Shakti Spandana";
+  form.elements.token.value = "";
+  form.elements.token.placeholder = delhivery.configured ? "Saved. Leave blank to keep it." : "";
+  document.querySelector("#delhivery-status").innerHTML = !delhivery.configured
+    ? `${statusPill(["Not connected", "action"])} You send orders yourself until this is connected.`
+    : delhivery.mode === "test"
+      ? `${statusPill(["Test mode", "action"])} This is a test token, so nothing is really picked up. Add your live token when you are ready.`
+      : `${statusPill(["Connected", "good"])} Paid orders are sent to Delhivery automatically.`;
 }
 
 function setFormMessage(form, message) {
@@ -317,68 +492,79 @@ async function submitCatalogForm(event, kind) {
   }
 }
 
+async function deleteRecord(kind, id) {
+  const [label, list, reload] = {
+    products: ["product", products, loadProducts],
+    services: ["session", services, loadServices],
+    healers: ["healer", healers, loadHealers],
+  }[kind];
+  const record = list.find((item) => item.id === id);
+  const idField = { services: "service_id", healers: "healer_id" }[kind];
+  const upcoming = idField ? bookings.filter((booking) => isUpcoming(booking) && booking[idField] === id).length : 0;
+  const warning = upcoming
+    ? `\n\n${upcoming} upcoming booking${upcoming > 1 ? "s" : ""} will stay in Bookings. Contact ${upcoming > 1 ? "those customers" : "that customer"} if anything changes.`
+    : "";
+  if (!window.confirm(`Delete ${label} "${record.name}"? This cannot be undone. Past orders are kept.${warning}\n\nTo remove it only for now, use Hide instead.`)) return;
+  try {
+    await adminFetch(`/api/admin/${kind}/${id}/delete`, { method: "POST" });
+    // An open edit form may belong to the record that was just deleted.
+    document.querySelector(`#${label === "session" ? "service" : label}-form`).hidden = true;
+    showAdminToast(`"${record.name}" deleted.`);
+  } catch (error) {
+    showAdminToast(error.message);
+  }
+  await reload();
+}
+
 async function archiveRecord(kind, id) {
-  const label = kind === "products" ? "product" : kind === "healers" ? "healer" : "session";
-  if (!window.confirm(`Archive this ${label}?`)) return;
+  const label = kind === "healers" ? "healer" : "session";
+  if (!window.confirm(`Hide this ${label} from customers? You can show it again from Edit.`)) return;
   try {
     await adminFetch(`/api/admin/${kind}/${id}`, { method: "DELETE" });
-    showAdminToast("Archived and hidden from the storefront.");
-    if (kind === "products") await loadProducts();
-    else if (kind === "healers") await loadHealers();
+    showAdminToast("Hidden from customers.");
+    if (kind === "healers") await loadHealers();
     else await loadServices();
   } catch (error) {
     showAdminToast(error.message);
   }
 }
 
+function renderOrders() {
+  const search = document.querySelector("#order-search").value.trim().toLowerCase();
+  const show = document.querySelector("#order-show").value;
+  document.querySelector("#order-list").innerHTML = orders
+    .filter((order) => order.address_json)
+    .filter((order) => `${order.customer_name} ${order.phone} ${order.email} ${order.id}`.toLowerCase().includes(search))
+    .filter((order) => ({
+      open: !["pending", "expired"].includes(order.status),
+      action: needsAction(order),
+      paid: order.status === "paid" || order.status === "paid_review",
+      all: true,
+    }[show]))
+    .map(orderCard).join("") || '<p class="admin-empty">No orders to show.</p>';
+}
+
+function renderBookings() {
+  const show = document.querySelector("#booking-show").value;
+  const list = bookings.filter((booking) => ({
+    upcoming: isUpcoming(booking),
+    past: !isUpcoming(booking) && booking.status === "confirmed",
+    all: true,
+  }[show])).sort((a, b) => (show === "upcoming" ? 1 : -1) * a.starts_at.localeCompare(b.starts_at));
+  document.querySelector("#booking-list").innerHTML = list.map(bookingCard).join("")
+    || '<p class="admin-empty">No bookings to show.</p>';
+}
+
 async function loadOrders() {
-  const orderList = document.querySelector("#order-list");
-  const bookingList = document.querySelector("#booking-list");
-  orderList.innerHTML = '<p class="admin-empty">Loading orders…</p>';
   try {
     const result = await adminFetch("/api/admin/orders");
-    orderList.innerHTML = result.orders.length
-      ? result.orders.map((order) => {
-        const address = order.address_json ? JSON.parse(order.address_json) : null;
-        const items = (order.items || []).map((item) => `${adminEscape(item.name)} × ${item.quantity}`).join(", ");
-        const shipButton = order.address_json &&
-          order.status !== "pending" &&
-          order.status !== "expired" &&
-          order.shipment_status !== "needs_review"
-          ? `<button type="button" data-ship="${adminEscape(order.id)}">Retry shipping</button>`
-          : "";
-        return `
-          <article class="admin-item">
-            <div>
-              <h3>Order ${adminEscape(order.id.slice(0, 8))} · ${adminCurrency(order.amount_paise)}</h3>
-              <p>${adminEscape(order.customer_name)} · ${adminEscape(order.email)} · ${adminEscape(order.status)}</p>
-              ${order.payment_reference ? `<small>UPI reference: ${adminEscape(order.payment_reference)}</small>` : ""}
-              <small>${adminEscape(items || "Reiki session booking")} · Shipping: ${adminEscape(order.shipment_status)}</small>
-              ${order.shipment_tracking ? `<span class="order-address">Delhivery waybill ${adminEscape(order.shipment_tracking)}</span>` : ""}
-              ${order.shipment_error ? `<span class="order-address">Shipping note: ${adminEscape(order.shipment_error)}</span>` : ""}
-              ${address ? `<span class="order-address">${adminEscape(address.address)}, ${adminEscape(address.city)}, ${adminEscape(address.state)} ${adminEscape(address.pincode)}</span>` : ""}
-            </div>
-            <div class="admin-item-actions">
-              ${["manual_upi", "manual_unconfigured"].includes(order.payment_method) && order.status === "pending_review"
-                ? `<button type="button" data-approve-payment="${adminEscape(order.id)}">${order.payment_method === "manual_unconfigured" ? "Confirm after offline verification" : "Approve payment"}</button><button type="button" data-reject-payment="${adminEscape(order.id)}">${order.payment_method === "manual_unconfigured" ? "Reject request" : "Reject payment"}</button>`
-                : ""}
-              ${shipButton}
-            </div>
-          </article>
-        `;
-      }).join("")
-      : '<p class="admin-empty">No orders yet.</p>';
-    bookingList.innerHTML = result.bookings.length
-      ? result.bookings.map((booking) => `
-        <article class="admin-item">
-          <div><h3>${adminEscape(booking.service_name)}</h3><p>${adminEscape(booking.starts_at.replace("T", " "))} IST · ${booking.duration_minutes} minutes · ${adminEscape(booking.healer_name || "Healer to be assigned")}</p><small>${adminEscape(booking.status)} · Payment ${adminEscape(booking.payment_status)} · Email ${adminEscape(booking.email_status)} · Order ${adminEscape(booking.order_id.slice(0, 8))}</small><span class="order-address">${adminEscape(booking.customer_name)} · ${adminEscape(booking.email)} · ${adminEscape(booking.phone)}</span>${booking.email_error ? `<span class="order-address">Email error: ${adminEscape(booking.email_error)}</span>` : ""}</div>
-          <div class="admin-item-actions">${booking.email_status !== "sent" && (booking.status === "confirmed" || booking.status === "review") ? `<button type="button" data-email="${booking.id}">Retry email</button>` : ""}</div>
-        </article>
-      `).join("")
-      : '<p class="admin-empty">No Reiki bookings yet.</p>';
+    orders = result.orders;
+    bookings = result.bookings;
+    renderOverview();
+    renderOrders();
+    renderBookings();
   } catch (error) {
-    orderList.innerHTML = `<p class="admin-empty">${adminEscape(error.message)}</p>`;
-    bookingList.innerHTML = "";
+    document.querySelector("#order-list").innerHTML = `<p class="admin-empty">${adminEscape(error.message)}</p>`;
   }
 }
 
@@ -409,14 +595,12 @@ document.querySelector("#logout-button").addEventListener("click", async () => {
 
 document.querySelector(".admin-tabs").addEventListener("click", (event) => {
   const button = event.target.closest("[data-tab]");
-  if (!button) return;
-  document.querySelectorAll(".admin-tabs button").forEach((tab) => tab.classList.toggle("is-active", tab === button));
-  document.querySelectorAll(".admin-panel").forEach((panel) => {
-    panel.hidden = panel.id !== `${button.dataset.tab}-panel`;
-  });
-  if (button.dataset.tab === "orders") loadOrders();
-  if (button.dataset.tab === "payments") loadPayments();
-  if (button.dataset.tab === "healers") loadHealers();
+  if (button) showTab(button.dataset.tab);
+});
+
+document.querySelector("#overview-panel").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-go]");
+  if (button) showTab(button.dataset.go);
 });
 
 document.querySelectorAll("[data-new]").forEach((button) => {
@@ -438,10 +622,34 @@ document.querySelectorAll("[data-cancel]").forEach((button) => {
 
 document.querySelector("#product-list").addEventListener("click", (event) => {
   const edit = event.target.closest("[data-edit-product]");
-  const archive = event.target.closest("[data-archive-product]");
+  const toggle = event.target.closest("[data-toggle-product]");
   if (edit) openProductForm(products.find((item) => item.id === Number(edit.dataset.editProduct)));
-  if (archive) archiveRecord("products", Number(archive.dataset.archiveProduct));
+  if (toggle) {
+    const product = products.find((item) => item.id === Number(toggle.dataset.toggleProduct));
+    quickSaveProduct(product.id, { active: !product.active }, product.active ? "Hidden from the shop." : "Now showing in the shop.");
+  }
 });
+
+document.querySelector(".admin-main").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-delete]");
+  if (button) deleteRecord(button.dataset.delete, Number(button.dataset.id));
+});
+
+document.querySelector("#product-list").addEventListener("change", (event) => {
+  const input = event.target.closest("[data-stock]");
+  if (!input) return;
+  if (!input.value || !input.checkValidity()) {
+    showAdminToast("Enter a stock number between 0 and 10000.");
+    return;
+  }
+  quickSaveProduct(Number(input.dataset.stock), { stock: Number(input.value) }, "Stock saved.");
+});
+
+document.querySelector("#product-search").addEventListener("input", renderProductList);
+document.querySelector("#product-show").addEventListener("change", renderProductList);
+document.querySelector("#order-search").addEventListener("input", renderOrders);
+document.querySelector("#order-show").addEventListener("change", renderOrders);
+document.querySelector("#booking-show").addEventListener("change", renderBookings);
 
 document.querySelector("#service-list").addEventListener("click", (event) => {
   const edit = event.target.closest("[data-edit-service]");
@@ -471,85 +679,87 @@ document.querySelectorAll('.admin-form input[name="removeImage"]').forEach((inpu
       : "Current image";
   });
 });
-document.querySelector("#refresh-orders").addEventListener("click", loadOrders);
-document.querySelector("#refresh-payments").addEventListener("click", loadPayments);
+document.querySelectorAll("[data-refresh]").forEach((button) => button.addEventListener("click", loadOrders));
 
-document.querySelector("#settings-form").addEventListener("submit", async (event) => {
+document.querySelector("#razorpay-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
-  setFormMessage(form, "");
+  const button = form.querySelector("button[type=submit]");
+  setFormMessage(form, "Checking the keys with Razorpay…");
+  button.disabled = true;
   try {
-    const result = await adminFetch("/api/admin/settings", {
+    const result = await adminFetch("/api/admin/razorpay", {
       method: "PUT",
-      body: new FormData(form),
+      body: JSON.stringify({
+        keyId: form.elements.keyId.value.trim(),
+        keySecret: form.elements.keySecret.value.trim(),
+      }),
     });
-    showAdminToast("Store settings saved.");
-    form.elements.namedItem("shippingFee").value = String(result.shippingFeePaise / 100);
-    form.elements.namedItem("upiId").value = result.upiId;
-    form.elements.namedItem("upiInstructions").value = result.upiInstructions;
-    setImagePreview(form, result.upiQrPath);
-    setFormMessage(form, result.upiId ? "Saved. Manual UPI checkout is enabled." : "Saved. Add a UPI ID to enable checkout.");
+    settings.razorpay = result.razorpay;
+    renderRazorpayStatus();
+    renderOverview();
+    setFormMessage(form, "");
+    showAdminToast("Razorpay is connected.");
   } catch (error) {
     setFormMessage(form, error.message);
-  }
-});
-
-document.querySelector("#order-list").addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-ship], [data-approve-payment], [data-reject-payment]");
-  if (!button) return;
-  const approval = button.dataset.approvePayment;
-  const rejection = button.dataset.rejectPayment;
-  if (rejection && !window.confirm("Reject this payment reference? Confirm you have checked your UPI/bank account.")) return;
-  button.disabled = true;
-  try {
-    if (approval || rejection) {
-      const action = approval ? "approve" : "reject";
-      await adminFetch(`/api/admin/orders/${encodeURIComponent(approval || rejection)}/payment/${action}`, { method: "POST" });
-      showAdminToast(approval ? "Payment verified and approved." : "Payment rejected; reserved stock and slot released.");
-      await Promise.all([loadOrders(), loadPayments()]);
-    } else {
-      const result = await adminFetch(`/api/admin/orders/${encodeURIComponent(button.dataset.ship)}/ship`, { method: "POST" });
-      showAdminToast(result.message || "Shipping status updated.");
-      await loadOrders();
-    }
-  } catch (error) {
-    showAdminToast(error.message);
+  } finally {
     button.disabled = false;
   }
 });
 
-document.querySelector("#payment-list").addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-approve-payment], [data-reject-payment]");
-  if (!button) return;
-  const approval = button.dataset.approvePayment;
-  const rejection = button.dataset.rejectPayment;
-  if (rejection && !window.confirm("Reject this payment reference? Confirm you have checked your UPI/bank account.")) return;
+document.querySelector("#delhivery-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector("button[type=submit]");
+  setFormMessage(form, "Checking with Delhivery…");
   button.disabled = true;
   try {
-    const action = approval ? "approve" : "reject";
-    await adminFetch(`/api/admin/orders/${encodeURIComponent(approval || rejection)}/payment/${action}`, { method: "POST" });
-    showAdminToast(approval ? "Payment verified and approved." : "Payment rejected; reserved stock and slot released.");
-    await Promise.all([loadPayments(), loadOrders()]);
-  } catch (error) {
-    showAdminToast(error.message);
-    button.disabled = false;
-  }
-});
-
-document.querySelector("#booking-list").addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-email]");
-  if (!button) return;
-  button.disabled = true;
-  try {
-    const result = await adminFetch(`/api/admin/bookings/${encodeURIComponent(button.dataset.email)}/email`, {
-      method: "POST",
+    const result = await adminFetch("/api/admin/delhivery", {
+      method: "PUT",
+      body: JSON.stringify(Object.fromEntries(new FormData(form))),
     });
-    showAdminToast(result.message || "Booking email status updated.");
-    await loadOrders();
+    settings.delhivery = result.delhivery;
+    renderDelhiveryStatus();
+    renderOverview();
+    renderOrders();
+    setFormMessage(form, "");
+    showAdminToast("Delhivery is connected.");
+  } catch (error) {
+    setFormMessage(form, error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function handleOrderAction(event) {
+  const button = event.target.closest("[data-ship], [data-approve-payment], [data-reject-payment], [data-email]");
+  if (!button) return;
+  const { ship, approvePayment, rejectPayment, email } = button.dataset;
+  if (approvePayment && !window.confirm("Have you checked that the money is in your account? This confirms the order for the customer.")) return;
+  if (rejectPayment && !window.confirm("Reject this? The stock or session time is released for others.")) return;
+  button.disabled = true;
+  try {
+    if (approvePayment) {
+      await adminFetch(`/api/admin/orders/${encodeURIComponent(approvePayment)}/payment/approve`, { method: "POST" });
+      showAdminToast("Payment recorded and confirmed.");
+    } else if (rejectPayment) {
+      await adminFetch(`/api/admin/orders/${encodeURIComponent(rejectPayment)}/payment/reject`, { method: "POST" });
+      showAdminToast("Rejected. Stock and time slot released.");
+    } else if (ship) {
+      const result = await adminFetch(`/api/admin/orders/${encodeURIComponent(ship)}/ship`, { method: "POST" });
+      showAdminToast(shippingStatus[result.status] || result.message);
+    } else {
+      const result = await adminFetch(`/api/admin/bookings/${encodeURIComponent(email)}/email`, { method: "POST" });
+      showAdminToast(result.message);
+    }
+    await Promise.all([loadOrders(), loadProducts()]);
   } catch (error) {
     showAdminToast(error.message);
     button.disabled = false;
   }
+}
+["#overview-panel", "#order-list", "#booking-list"].forEach((selector) => {
+  document.querySelector(selector).addEventListener("click", handleOrderAction);
 });
 
 adminFetch("/api/admin/me")

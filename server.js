@@ -13,14 +13,24 @@ const helmet = require("helmet");
 const { rateLimit } = require("express-rate-limit");
 const multer = require("multer");
 const sharp = require("sharp");
-const { sendBookingEmail, smtpConfigured } = require("./lib/email");
+const { sendBookingEmail } = require("./lib/email");
 const db = require("./lib/store");
-const { availableSlots } = require("./lib/booking-schedule");
+const { availableSlots, isHealerSlotAvailable } = require("./lib/booking-schedule");
 const {
+  checkRazorpayKeys,
   createDelhiveryShipment,
   createRazorpayOrder,
   confirmRazorpayPayment,
+  delhiveryConfigured,
+  delhiveryDeliversTo,
+  delhiveryDetails,
+  fetchRazorpayPayments,
+  findDelhiveryMode,
   isValidRazorpaySignature,
+  razorpayConfigured,
+  razorpayKeys,
+  setDelhivery,
+  setRazorpayKeys,
 } = require("./lib/providers");
 
 const app = express();
@@ -28,6 +38,7 @@ const root = __dirname;
 const publicDirectory = path.join(root, "public");
 const uploadsDirectory = path.join(root, "data", "uploads");
 const bookingHoldMinutes = 15;
+const flatShippingPaise = 9900;
 const allowedCategories = new Set(["crystals", "books", "reiki"]);
 const allowedImageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
 
@@ -65,14 +76,16 @@ app.use(
       },
     },
     referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+    // Banks open their approval page in a pop-up from the Razorpay frame.
+    crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
   }),
 );
 app.post(
   "/api/payments/webhook",
   express.raw({ type: "application/json", limit: "64kb" }),
   async (req, res) => {
-    const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
-    if (!secret) throw httpError(503, "Configure RAZORPAY_WEBHOOK_SECRET to enable payment webhooks.");
+    const secret = webhookSecret();
+    if (!secret) throw httpError(503, "Set RAZORPAY_WEBHOOK_SECRET to enable webhooks.");
     if (!Buffer.isBuffer(req.body)) throw httpError(400, "Expected a JSON webhook payload.");
     const suppliedSignature = req.get("x-razorpay-signature") || "";
     if (!/^[a-f0-9]{64}$/i.test(suppliedSignature)) {
@@ -285,46 +298,6 @@ function parseManualBooking(input) {
   return { ...booking, healerId, healerName: healer.name };
 }
 
-function activeBookingsOn(date, excludeOrderId) {
-  const rows = db.prepare(`
-    SELECT b.order_id, b.starts_at, b.duration_minutes, b.status, o.created_at
-    FROM bookings b
-    JOIN orders o ON o.id = b.order_id
-    WHERE substr(b.starts_at, 1, 10) = ?
-  `).all(date);
-  const holdCutoff = Date.now() - bookingHoldMinutes * 60 * 1000;
-  return rows.filter((booking) => {
-    if (booking.order_id === excludeOrderId) return false;
-    if (booking.status === "confirmed" || booking.status === "review") return true;
-    return booking.status === "pending" && new Date(booking.created_at).getTime() >= holdCutoff;
-  });
-}
-
-function releaseExpiredManualOrders() {
-  const cutoff = new Date(Date.now() - bookingHoldMinutes * 60 * 1000).toISOString();
-  const expire = db.transaction(() => {
-    const orders = db.prepare(`
-      SELECT id, stock_reserved
-      FROM orders
-      WHERE payment_method = 'manual_upi' AND status = 'pending' AND created_at < ?
-    `).all(cutoff);
-    for (const order of orders) {
-      if (order.stock_reserved) {
-        const items = db.prepare("SELECT product_id, quantity FROM order_items WHERE order_id = ?").all(order.id);
-        const restore = db.prepare("UPDATE products SET stock = stock + ? WHERE id = ?");
-        for (const item of items) restore.run(item.quantity, item.product_id);
-      }
-      db.prepare(`
-        UPDATE orders SET status = 'expired', stock_reserved = 0
-        WHERE id = ? AND status = 'pending'
-      `).run(order.id);
-      db.prepare("UPDATE bookings SET status = 'expired' WHERE order_id = ? AND status = 'pending'").run(order.id);
-    }
-    return orders.length;
-  });
-  return expire.immediate();
-}
-
 function activeHealerBookingsOn(date) {
   const cutoff = new Date(Date.now() - bookingHoldMinutes * 60 * 1000).toISOString();
   return db.prepare(`
@@ -356,6 +329,51 @@ function savedSetting(key) {
   return db.prepare("SELECT value FROM settings WHERE key = ?").get(key)?.value || "";
 }
 
+function webhookSecret() {
+  return process.env.RAZORPAY_WEBHOOK_SECRET || "";
+}
+
+function saveSettings(values) {
+  const save = db.prepare(`
+    INSERT INTO settings (key, value) VALUES (?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+  `);
+  for (const [key, value] of Object.entries(values)) save.run(key, value);
+}
+
+// Never includes the secrets themselves.
+function razorpayStatus() {
+  const { keyId } = razorpayKeys();
+  const configured = razorpayConfigured();
+  return {
+    configured,
+    keyId: configured ? keyId : "",
+    testMode: configured && keyId.startsWith("rzp_test_"),
+  };
+}
+
+setRazorpayKeys(savedSetting("razorpay_key_id"), savedSetting("razorpay_key_secret"));
+
+// Never includes the API token itself.
+function delhiveryStatus() {
+  const { pickupName, mode } = delhiveryDetails();
+  return { configured: delhiveryConfigured(), pickupName, mode };
+}
+
+if (savedSetting("delhivery")) setDelhivery(JSON.parse(savedSetting("delhivery")));
+
+// Checked before payment so nobody pays for an order that cannot be delivered.
+async function ensureDeliverable(address) {
+  if (!address || !delhiveryConfigured()) return;
+  let served = null;
+  try {
+    served = await delhiveryDeliversTo(address.pincode);
+  } catch (error) {
+    console.error(`Delhivery PIN code check failed: ${error.message}`);
+  }
+  if (served === false) throw httpError(400, "Sorry, we cannot deliver to this PIN code. Check it, or contact us for help.");
+}
+
 function publicHealer(healer) {
   return {
     id: healer.id,
@@ -364,21 +382,6 @@ function publicHealer(healer) {
     bio: healer.bio,
     imagePath: healer.image_path,
   };
-}
-
-function overlaps(booking, start, durationMinutes) {
-  const otherStart = new Date(`${booking.starts_at}:00`).getTime();
-  const otherEnd = otherStart + booking.duration_minutes * 60 * 1000;
-  const end = start + durationMinutes * 60 * 1000;
-  return start < otherEnd && end > otherStart;
-}
-
-function ensureBookingAvailable(booking, excludeOrderId) {
-  if (activeBookingsOn(booking.date, excludeOrderId).some((other) =>
-    overlaps(other, booking.timestamp.getTime(), booking.duration_minutes)
-  )) {
-    throw httpError(409, "That time was just booked. Please choose another available time.");
-  }
 }
 
 function publicProduct(product) {
@@ -473,24 +476,25 @@ app.get("/favicon.ico", (req, res) => {
 });
 app.use("/icons", express.static(path.join(root, "icons"), { maxAge: "1d" }));
 app.use("/uploads", express.static(uploadsDirectory, { maxAge: "1h", index: false }));
-app.use(express.static(publicDirectory, { maxAge: "1h" }));
+app.use(express.static(publicDirectory, {
+  maxAge: "1h",
+  setHeaders(res, filePath) {
+    // Pages must always be fresh so a new release shows without a hard refresh.
+    if (filePath.endsWith(".html")) res.setHeader("Cache-Control", "no-cache");
+  },
+}));
 app.get("/admin", (req, res) => res.sendFile(path.join(publicDirectory, "admin.html")));
 
 app.get("/api/health", (req, res) => res.json({ status: "ok" }));
 
 app.get("/api/catalog", (req, res) => {
-  releaseExpiredManualOrders();
   const products = db.prepare("SELECT * FROM products WHERE active = 1 ORDER BY id").all();
   const services = db.prepare("SELECT * FROM services WHERE active = 1 ORDER BY id").all();
-  const shippingSetting = db.prepare("SELECT value FROM settings WHERE key = 'shipping_fee_paise'").get();
   res.json({
     products: products.map(publicProduct),
     services: services.map(publicService),
-    manualPaymentReady: Boolean(savedSetting("upi_id")),
-    upiId: savedSetting("upi_id"),
-    upiInstructions: savedSetting("upi_instructions"),
-    upiQrPath: savedSetting("upi_qr_path"),
-    shippingFeePaise: shippingSetting ? Number(shippingSetting.value) : null,
+    onlinePaymentReady: razorpayConfigured(),
+    shippingFeePaise: flatShippingPaise,
   });
 });
 
@@ -507,7 +511,6 @@ app.get("/api/availability", (req, res) => {
       !Number.isInteger(healerId) || healerId < 1) {
     return res.status(400).json({ error: "Choose a valid date, session, and healer." });
   }
-  releaseExpiredManualOrders();
   const service = db.prepare("SELECT duration_minutes FROM services WHERE id = ? AND active = 1")
     .get(serviceId);
   if (!service) return res.status(404).json({ error: "This Reiki session is not available." });
@@ -546,63 +549,46 @@ app.post("/api/admin/logout", requireAdmin, (req, res) => {
 
 app.get("/api/admin/me", (req, res) => res.json({ authenticated: isAdminRequest(req) }));
 
-app.get("/api/admin/payments", requireAdmin, (req, res) => {
-  releaseExpiredManualOrders();
-  const payments = db.prepare(`
-    SELECT id, customer_name, amount_paise, status, payment_id, payment_method,
-      payment_reference, created_at
-    FROM orders
-    ORDER BY created_at DESC
-    LIMIT 100
-  `).all();
-  res.json({
-    manualPaymentReady: Boolean(savedSetting("upi_id")),
-    payments,
-  });
-});
-
 app.get("/api/admin/settings", requireAdmin, (req, res) => {
-  const shippingSetting = db.prepare("SELECT value FROM settings WHERE key = 'shipping_fee_paise'").get();
   res.json({
-    shippingFeePaise: shippingSetting ? Number(shippingSetting.value) : null,
-    upiId: savedSetting("upi_id"),
-    upiInstructions: savedSetting("upi_instructions"),
-    upiQrPath: savedSetting("upi_qr_path"),
+    razorpay: razorpayStatus(),
+    delhivery: delhiveryStatus(),
   });
 });
 
-app.put("/api/admin/settings", requireAdmin, handleImageUpload, async (req, res) => {
-  const shippingFeePaise = parsePrice(req.body && req.body.shippingFee);
-  const upiId = optionalText(req.body.upiId, "UPI ID", 100);
-  if (upiId && !/^[a-zA-Z0-9._-]{2,80}@[a-zA-Z0-9.-]{2,40}$/.test(upiId)) {
-    throw httpError(400, "Enter a valid UPI ID.");
+app.put("/api/admin/delhivery", requireAdmin, async (req, res) => {
+  const pickupName = requireText(req.body && req.body.pickupName, "Pickup location name", 100);
+  // A blank token means "keep the saved one".
+  const token = optionalText(req.body.token, "API token", 200) || delhiveryDetails().token;
+  if (!token) throw httpError(400, "Enter the API token.");
+  if (/\s/.test(token)) throw httpError(400, "The API token cannot contain spaces.");
+  const details = { token, pickupName, mode: await findDelhiveryMode(token) };
+  saveSettings({ delhivery: JSON.stringify(details) });
+  setDelhivery(details);
+  res.json({ delhivery: delhiveryStatus() });
+});
+
+app.put("/api/admin/razorpay", requireAdmin, async (req, res) => {
+  const keyId = optionalText(req.body && req.body.keyId, "Razorpay Key ID", 60);
+  const enteredSecret = optionalText(req.body && req.body.keySecret, "Razorpay Key Secret", 100);
+  if (!/^rzp_(test|live)_[A-Za-z0-9]{6,40}$/.test(keyId)) {
+    throw httpError(400, "Enter the full Key ID. It starts with rzp_test_ or rzp_live_.");
   }
-  const upiInstructions = optionalText(req.body.upiInstructions, "Payment instructions", 500);
-  const removeQr = parseRemoveImage(req.body.removeImage);
-  const oldQr = savedSetting("upi_qr_path");
-  const uploadedQr = await saveUploadedImage(req.file);
-  const upiQrPath = uploadedQr || (removeQr ? "" : oldQr);
-  try {
-    db.transaction(() => {
-      const save = db.prepare(`
-        INSERT INTO settings (key, value) VALUES (?, ?)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value
-      `);
-      save.run("shipping_fee_paise", String(shippingFeePaise));
-      save.run("upi_id", upiId);
-      save.run("upi_instructions", upiInstructions);
-      save.run("upi_qr_path", upiQrPath);
-    })();
-  } catch (error) {
-    if (uploadedQr) await removeUploadedImageIfUnused(uploadedQr);
-    throw error;
-  }
-  if (oldQr && oldQr !== upiQrPath) await removeUploadedImageIfUnused(oldQr);
-  res.json({ shippingFeePaise, upiId, upiInstructions, upiQrPath });
+  const current = razorpayKeys();
+  // A blank secret means "keep the saved one", which only makes sense for the same Key ID.
+  const keySecret = enteredSecret || (keyId === current.keyId ? current.keySecret : "");
+  if (!keySecret) throw httpError(400, "Enter the Key Secret that belongs to this Key ID.");
+  await checkRazorpayKeys(keyId, keySecret);
+  db.transaction(() => saveSettings({
+    razorpay_key_id: keyId,
+    razorpay_key_secret: keySecret,
+  }))();
+  setRazorpayKeys(keyId, keySecret);
+  res.json({ razorpay: razorpayStatus() });
 });
 
 app.get("/api/admin/products", requireAdmin, (req, res) => {
-  const products = db.prepare("SELECT * FROM products ORDER BY id DESC").all();
+  const products = db.prepare("SELECT * FROM products WHERE deleted = 0 ORDER BY id DESC").all();
   res.json({ products });
 });
 
@@ -663,7 +649,7 @@ app.post("/api/admin/products", requireAdmin, handleImageUpload, async (req, res
 app.put("/api/admin/products/:id", requireAdmin, handleImageUpload, async (req, res) => {
   const id = parsePositiveInteger(req.params.id, "Product");
   const product = normalizeProduct(req.body);
-  const existing = db.prepare("SELECT image_path FROM products WHERE id = ?").get(id);
+  const existing = db.prepare("SELECT image_path FROM products WHERE id = ? AND deleted = 0").get(id);
   if (!existing) throw httpError(404, "Product not found.");
   const removeImage = parseRemoveImage(req.body.removeImage);
   const newImagePath = await saveUploadedImage(req.file);
@@ -696,7 +682,7 @@ app.delete("/api/admin/products/:id", requireAdmin, (req, res) => {
 });
 
 app.get("/api/admin/services", requireAdmin, (req, res) => {
-  const services = db.prepare("SELECT * FROM services ORDER BY id DESC").all();
+  const services = db.prepare("SELECT * FROM services WHERE deleted = 0 ORDER BY id DESC").all();
   res.json({ services });
 });
 
@@ -733,7 +719,7 @@ app.post("/api/admin/services", requireAdmin, handleImageUpload, async (req, res
 app.put("/api/admin/services/:id", requireAdmin, handleImageUpload, async (req, res) => {
   const id = parsePositiveInteger(req.params.id, "Session");
   const service = normalizeService(req.body);
-  const existing = db.prepare("SELECT image_path FROM services WHERE id = ?").get(id);
+  const existing = db.prepare("SELECT image_path FROM services WHERE id = ? AND deleted = 0").get(id);
   if (!existing) throw httpError(404, "Session not found.");
   const removeImage = parseRemoveImage(req.body.removeImage);
   const newImagePath = await saveUploadedImage(req.file);
@@ -766,7 +752,7 @@ app.delete("/api/admin/services/:id", requireAdmin, (req, res) => {
 });
 
 app.get("/api/admin/healers", requireAdmin, (req, res) => {
-  res.json({ healers: db.prepare("SELECT * FROM healers ORDER BY id DESC").all() });
+  res.json({ healers: db.prepare("SELECT * FROM healers WHERE deleted = 0 ORDER BY id DESC").all() });
 });
 
 function normalizeHealer(input) {
@@ -797,7 +783,7 @@ app.post("/api/admin/healers", requireAdmin, handleImageUpload, async (req, res)
 app.put("/api/admin/healers/:id", requireAdmin, handleImageUpload, async (req, res) => {
   const id = parsePositiveInteger(req.params.id, "Healer");
   const healer = normalizeHealer(req.body);
-  const existing = db.prepare("SELECT image_path FROM healers WHERE id = ?").get(id);
+  const existing = db.prepare("SELECT image_path FROM healers WHERE id = ? AND deleted = 0").get(id);
   if (!existing) throw httpError(404, "Healer not found.");
   const removeImage = parseRemoveImage(req.body.removeImage);
   const newImagePath = await saveUploadedImage(req.file);
@@ -823,8 +809,18 @@ app.delete("/api/admin/healers/:id", requireAdmin, (req, res) => {
   res.json({ archived: true });
 });
 
+for (const [table, label] of [["products", "Product"], ["services", "Session"], ["healers", "Healer"]]) {
+  app.post(`/api/admin/${table}/:id/delete`, requireAdmin, async (req, res) => {
+    const id = parsePositiveInteger(req.params.id, label);
+    const existing = db.prepare(`SELECT image_path FROM ${table} WHERE id = ? AND deleted = 0`).get(id);
+    if (!existing) throw httpError(404, `${label} not found.`);
+    db.prepare(`UPDATE ${table} SET active = 0, deleted = 1, image_path = NULL WHERE id = ?`).run(id);
+    await removeUploadedImageIfUnused(existing.image_path);
+    res.json({ deleted: true });
+  });
+}
+
 app.get("/api/admin/orders", requireAdmin, (req, res) => {
-  releaseExpiredManualOrders();
   const rows = db.prepare("SELECT * FROM orders ORDER BY created_at DESC LIMIT 200").all();
   const getItems = db.prepare("SELECT name, quantity FROM order_items WHERE order_id = ?");
   const orders = rows.map((order) => ({
@@ -842,6 +838,8 @@ app.get("/api/admin/orders", requireAdmin, (req, res) => {
   res.json({ orders, bookings });
 });
 
+const shipmentsInProgress = new Set();
+
 async function submitShipment(orderId) {
   const order = db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId);
   if (!order) throw httpError(404, "Order not found.");
@@ -849,9 +847,14 @@ async function submitShipment(orderId) {
     throw httpError(409, "Only paid orders can be sent to Delhivery.");
   }
   if (!order.address_json) throw httpError(409, "This order does not have a delivery address.");
+  if (order.shipment_status === "created") {
+    return { status: "created", tracking: order.shipment_tracking, message: "This order was already sent to Delhivery." };
+  }
+  if (shipmentsInProgress.has(orderId)) throw httpError(409, "This order is already being sent to Delhivery.");
   const items = db.prepare("SELECT * FROM order_items WHERE order_id = ?").all(orderId);
   if (!items.length) throw httpError(409, "This order does not contain shippable products.");
 
+  shipmentsInProgress.add(orderId);
   try {
     const result = await createDelhiveryShipment(order, JSON.parse(order.address_json), items);
     db.prepare(`
@@ -863,6 +866,8 @@ async function submitShipment(orderId) {
       .run(error.message.slice(0, 500), orderId);
     console.error(`Delhivery shipment failed for order ${orderId}: ${error.message}`);
     return { status: "error", message: error.message };
+  } finally {
+    shipmentsInProgress.delete(orderId);
   }
 }
 
@@ -916,28 +921,17 @@ app.post("/api/admin/bookings/:id/email", requireAdmin, async (req, res) => {
   res.json(await deliverBookingEmail(booking.order_id));
 });
 
-app.post("/api/manual-checkout", checkoutLimiter, (req, res) => {
-  releaseExpiredManualOrders();
-  const upiId = savedSetting("upi_id");
+// While Razorpay is not connected, orders and bookings arrive as requests that the admin confirms.
+app.post("/api/manual-checkout", checkoutLimiter, async (req, res) => {
   const customer = parseCustomer(req.body && req.body.customer);
   const items = req.body && req.body.items && req.body.items.length
     ? parseItems(req.body.items)
     : [];
   const booking = req.body && req.body.booking ? parseManualBooking(req.body.booking) : null;
   if (!items.length && !booking) throw httpError(400, "Add a product or choose a Reiki session.");
-  if (!upiId && items.length) {
-    throw httpError(503, "UPI checkout is not configured yet. Product orders are unavailable.");
-  }
-  const paymentMethod = upiId ? "manual_upi" : "manual_unconfigured";
-  const initialStatus = upiId ? "pending" : "pending_review";
   const address = items.length ? parseAddress(req.body.address) : null;
-  const shippingSetting = items.length
-    ? db.prepare("SELECT value FROM settings WHERE key = 'shipping_fee_paise'").get()
-    : null;
-  if (items.length && !shippingSetting) {
-    throw httpError(503, "Set the flat shipping fee in the admin settings before accepting shop orders.");
-  }
-  const shippingFeePaise = shippingSetting ? Number(shippingSetting.value) : 0;
+  await ensureDeliverable(address);
+  const shippingFeePaise = items.length ? flatShippingPaise : 0;
   const amountPaise =
     items.reduce((total, item) => total + item.price_paise * item.quantity, 0) +
     shippingFeePaise +
@@ -962,8 +956,8 @@ app.post("/api/manual-checkout", checkoutLimiter, (req, res) => {
       address ? JSON.stringify(address) : null,
       amountPaise,
       shippingFeePaise,
-      initialStatus,
-      paymentMethod,
+      "pending_review",
+      "manual_unconfigured",
       items.length ? 1 : 0,
       createdAt,
     );
@@ -997,63 +991,20 @@ app.post("/api/manual-checkout", checkoutLimiter, (req, res) => {
         booking.healerName,
         booking.startsAt,
         booking.duration_minutes,
-        upiId ? "pending" : "review",
+        "review",
         createdAt,
       );
     }
   });
   createOrder.immediate();
-  res.status(201).json({
-    orderId: internalId,
-    amountPaise,
-    paymentRequired: Boolean(upiId),
-    ...(upiId ? {
-      upiId,
-      upiInstructions: savedSetting("upi_instructions"),
-      upiQrPath: savedSetting("upi_qr_path"),
-    } : {}),
-  });
-});
-
-app.post("/api/manual-payments/:id/reference", checkoutLimiter, (req, res) => {
-  const orderId = requireText(req.params.id, "Order ID", 50);
-  const reference = requireText(req.body && req.body.paymentReference, "Payment reference", 100).toUpperCase();
-  if (!/^[a-zA-Z0-9-]{6,100}$/.test(reference)) {
-    throw httpError(400, "Enter a valid UTR or transaction reference (6–100 letters or numbers).");
-  }
-  releaseExpiredManualOrders();
-  const order = db.prepare("SELECT * FROM orders WHERE id = ? AND payment_method = 'manual_upi'").get(orderId);
-  if (!order) throw httpError(404, "Payment request not found.");
-  if (order.status === "pending_review") {
-    if (order.payment_reference !== reference) throw httpError(409, "A payment reference has already been submitted.");
-    return res.json({ status: order.status });
-  }
-  if (order.status !== "pending") {
-    throw httpError(409, order.status === "expired"
-      ? "This payment request expired. Please start checkout again."
-      : "This payment request can no longer accept a reference.");
-  }
-  const submitReference = db.transaction(() => {
-    if (db.prepare("SELECT 1 FROM orders WHERE payment_reference = ?").get(reference)) {
-      throw httpError(409, "This UPI reference has already been submitted.");
-    }
-    const result = db.prepare(`
-      UPDATE orders SET status = 'pending_review', payment_reference = ?
-      WHERE id = ? AND payment_method = 'manual_upi' AND status = 'pending'
-    `).run(reference, orderId);
-    if (!result.changes) throw httpError(409, "This payment request has already changed.");
-    db.prepare("UPDATE bookings SET status = 'review' WHERE order_id = ? AND status = 'pending'").run(orderId);
-  });
-  submitReference.immediate();
-  res.json({ status: "pending_review" });
+  res.status(201).json({ orderId: internalId, amountPaise });
 });
 
 app.get("/api/manual-payments/:id", (req, res) => {
   const orderId = requireText(req.params.id, "Order ID", 50);
-  releaseExpiredManualOrders();
-  const order = db.prepare("SELECT id, status, amount_paise, payment_method FROM orders WHERE id = ?").get(orderId);
-  if (!order || !["manual_upi", "manual_unconfigured"].includes(order.payment_method)) {
-    throw httpError(404, "Payment request not found.");
+  const order = db.prepare("SELECT status FROM orders WHERE id = ? AND payment_method = 'manual_unconfigured'").get(orderId);
+  if (!order) {
+    throw httpError(404, "Request not found.");
   }
   const booking = db.prepare(`
     SELECT service_name, healer_name, starts_at
@@ -1061,8 +1012,6 @@ app.get("/api/manual-payments/:id", (req, res) => {
   `).get(orderId);
   res.json({
     status: order.status,
-    paymentMethod: order.payment_method,
-    amountPaise: order.amount_paise,
     booking: booking || null,
   });
 });
@@ -1072,16 +1021,10 @@ app.post("/api/admin/orders/:id/payment/approve", requireAdmin, async (req, res)
   const approve = db.transaction(() => {
     const order = db.prepare(`
       SELECT * FROM orders
-      WHERE id = ? AND payment_method IN ('manual_upi', 'manual_unconfigured')
+      WHERE id = ? AND payment_method = 'manual_unconfigured'
     `).get(orderId);
     if (!order) throw httpError(404, "Manual payment not found.");
     if (order.status !== "pending_review") throw httpError(409, "Only payments awaiting verification can be approved.");
-    if (order.payment_method === "manual_upi" && !order.payment_reference) {
-      throw httpError(409, "This payment has no UPI reference to verify.");
-    }
-    if (order.payment_method === "manual_unconfigured" && order.address_json) {
-      throw httpError(409, "Product orders cannot be approved without configured UPI checkout.");
-    }
     if (order.address_json && !order.stock_reserved) {
       throw httpError(409, "The product stock reservation is missing. Do not approve this order.");
     }
@@ -1103,7 +1046,7 @@ app.post("/api/admin/orders/:id/payment/reject", requireAdmin, (req, res) => {
   const reject = db.transaction(() => {
     const order = db.prepare(`
       SELECT * FROM orders
-      WHERE id = ? AND payment_method IN ('manual_upi', 'manual_unconfigured')
+      WHERE id = ? AND payment_method = 'manual_unconfigured'
     `).get(orderId);
     if (!order) throw httpError(404, "Manual payment not found.");
     if (order.status !== "pending_review") throw httpError(409, "Only payments awaiting verification can be rejected.");
@@ -1124,38 +1067,48 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
   const items = req.body && req.body.items && req.body.items.length
     ? parseItems(req.body.items)
     : [];
-  const booking = req.body && req.body.booking ? parseBooking(req.body.booking) : null;
+  const booking = req.body && req.body.booking ? parseManualBooking(req.body.booking) : null;
+  // Lets a customer who closed the payment window try again for the slot they are already holding.
+  const previousOrderId = optionalText(req.body && req.body.previousOrderId, "Previous order", 50);
   if (!items.length && !booking) throw httpError(400, "Add a product or choose a Reiki session.");
-  if (booking && !smtpConfigured()) {
-    throw httpError(503, "Session booking email is not configured. Configure SMTP before accepting session bookings.");
-  }
   const address = items.length ? parseAddress(req.body.address) : null;
-  const shippingSetting = items.length
-    ? db.prepare("SELECT value FROM settings WHERE key = 'shipping_fee_paise'").get()
-    : null;
-  if (items.length && !shippingSetting) {
-    throw httpError(503, "Set the flat shipping fee in the admin settings before accepting shop orders.");
-  }
-  const shippingFeePaise = shippingSetting ? Number(shippingSetting.value) : 0;
+  await ensureDeliverable(address);
+  const shippingFeePaise = items.length ? flatShippingPaise : 0;
   const amountPaise =
     items.reduce((total, item) => total + item.price_paise * item.quantity, 0) +
     shippingFeePaise +
     (booking ? booking.price_paise : 0);
   if (amountPaise < 100) throw httpError(400, "The order amount must be at least ₹1.");
 
-  if (booking) ensureBookingAvailable(booking);
+  if (booking) ensureManualBookingAvailable(booking, previousOrderId);
 
   const internalId = crypto.randomUUID();
-  const providerOrder = await createRazorpayOrder(
-    amountPaise,
-    internalId.slice(0, 40),
-    customer.name,
-    customer.email,
-    customer.phone,
-  );
+  let providerOrder;
+  try {
+    providerOrder = await createRazorpayOrder(
+      amountPaise,
+      internalId.slice(0, 40),
+      customer.name,
+      customer.email,
+      customer.phone,
+    );
+  } catch (error) {
+    if (error.status) throw error;
+    console.error(`Razorpay order failed: ${error.error?.description || error.message || error.statusCode}`);
+    throw httpError(503, "Online payment is not available right now. Please try again in a few minutes.");
+  }
   const createdAt = new Date().toISOString();
   const saveOrder = db.transaction(() => {
-    if (booking) ensureBookingAvailable(booking);
+    if (booking && previousOrderId) {
+      // The old attempt gives up its slot. If it is somehow paid later, it goes to review.
+      db.prepare(`
+        UPDATE bookings SET status = 'expired'
+        WHERE order_id = ? AND status = 'pending' AND order_id IN (
+          SELECT id FROM orders WHERE status = 'pending' AND payment_method = 'razorpay'
+        )
+      `).run(previousOrderId);
+    }
+    if (booking) ensureManualBookingAvailable(booking);
     db.prepare(`
       INSERT INTO orders
         (id, razorpay_order_id, customer_name, email, phone, address_json, amount_paise, shipping_fee_paise, created_at)
@@ -1185,12 +1138,14 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     if (booking) {
       db.prepare(`
         INSERT INTO bookings
-          (order_id, service_id, service_name, starts_at, duration_minutes, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+          (order_id, service_id, service_name, healer_id, healer_name, starts_at, duration_minutes, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         internalId,
         booking.id,
         booking.name,
+        booking.healerId,
+        booking.healerName,
         booking.startsAt,
         booking.duration_minutes,
         createdAt,
@@ -1205,7 +1160,7 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     amount: amountPaise,
     shippingFee: shippingFeePaise,
     currency: "INR",
-    keyId: process.env.RAZORPAY_KEY_ID,
+    keyId: razorpayKeys().keyId,
     customer,
   });
 });
@@ -1253,14 +1208,14 @@ async function processCapturedPayment(orderId, paymentId) {
     }
     let bookingAvailable = true;
     if (booking) {
-      const parsedBooking = {
-        date: booking.starts_at.slice(0, 10),
-        timestamp: new Date(`${booking.starts_at}:00`),
-        duration_minutes: booking.duration_minutes,
-      };
-      bookingAvailable = !activeBookingsOn(parsedBooking.date, order.id).some((other) =>
-        overlaps(other, parsedBooking.timestamp.getTime(), parsedBooking.duration_minutes)
-      );
+      const date = booking.starts_at.slice(0, 10);
+      bookingAvailable = isHealerSlotAvailable({
+        date,
+        time: booking.starts_at.slice(11),
+        durationMinutes: booking.duration_minutes,
+        healerId: booking.healer_id,
+        bookings: activeHealerBookingsOn(date).filter((other) => other.order_id !== order.id),
+      });
     }
 
     if (hasStock) {
@@ -1342,12 +1297,43 @@ app.use((error, req, res, next) => {
   });
 });
 
+// Finds payments from customers who paid but closed the page before it could tell us.
+const recheckMs = (Number(process.env.PAYMENT_RECHECK_SECONDS) || 300) * 1000;
+let recheckCount = 0;
+async function recoverRazorpayPayments() {
+  if (!razorpayConfigured()) return;
+  // Recent orders are checked every time, older ones about once an hour, for a day.
+  const hours = recheckCount % 12 === 0 ? 24 : 1;
+  recheckCount += 1;
+  const since = (ms) => new Date(Date.now() - ms).toISOString();
+  const waiting = db.prepare(`
+    SELECT razorpay_order_id FROM orders
+    WHERE payment_method = 'razorpay' AND status = 'pending' AND created_at BETWEEN ? AND ?
+  `).all(since(hours * 60 * 60 * 1000), since(recheckMs / 2));
+  for (const { razorpay_order_id: orderId } of waiting) {
+    try {
+      const payment = (await fetchRazorpayPayments(orderId)).find((item) => ["captured", "authorized"].includes(item.status));
+      if (payment) await processCapturedPayment(orderId, payment.id);
+    } catch (error) {
+      console.error(`Payment recheck failed for ${orderId}: ${error.error?.description || error.message}`);
+    }
+  }
+}
+let recheckTimer;
+function scheduleRecheck() {
+  recheckTimer = setTimeout(() => recoverRazorpayPayments()
+    .catch((error) => console.error(`Payment recheck failed: ${error.message}`))
+    .finally(scheduleRecheck), recheckMs);
+}
+scheduleRecheck();
+
 const port = Number(process.env.PORT) || 3000;
 const server = app.listen(port, () => {
   console.log(`Shakti Spandana is available at http://localhost:${port}`);
 });
 
 function shutDown() {
+  clearTimeout(recheckTimer);
   server.close(() => {
     db.close();
     process.exit(0);
