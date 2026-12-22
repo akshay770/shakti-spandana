@@ -7,9 +7,9 @@
     <meta name="theme-color" content="#321c11">
     <title>Admin — Shakti Spandana</title>
     <link rel="icon" href="/icons/favicon.ico?v=3" sizes="any">
-    <link rel="stylesheet" href="/styles.css?v=25">
-    <link rel="stylesheet" href="/admin.css?v=12">
-    <script src="/admin.js?v=12" defer></script>
+    <link rel="stylesheet" href="/styles.css?v=35">
+    <link rel="stylesheet" href="/admin.css?v=14">
+    <script src="/admin.js?v=14" defer></script>
   </head>
   <body class="admin-body">
     <header class="admin-header">
@@ -43,6 +43,8 @@
           <button type="button" data-tab="products">Products</button>
           <button type="button" data-tab="services">Reiki sessions</button>
           <button type="button" data-tab="healers">Healers</button>
+          <button type="button" data-tab="workshops">Workshops</button>
+          <button type="button" data-tab="gallery">Gallery</button>
           <button type="button" data-tab="settings">Settings</button>
         </nav>
         <section id="overview-panel" class="admin-panel">
@@ -101,6 +103,7 @@
               <label>Session name<input name="name" required maxlength="100"></label>
               <label>Price (₹)<input name="price" type="number" min="0" step="0.01" required></label>
               <label>Duration (minutes)<input name="durationMinutes" type="number" min="1" max="300" step="1" required></label>
+              <label>Number of days (more than 1 makes it a daily package)<input name="days" type="number" min="1" max="60" step="1" value="1" required></label>
               <label class="checkbox-label"><input name="active" type="checkbox" checked> Visible for booking</label>
               <label class="wide-field">Description<textarea name="description" rows="3" maxlength="1000" required></textarea></label>
             </div>
@@ -130,6 +133,8 @@
               <label>Title / qualifications<input name="title" maxlength="160"></label>
               <label class="wide-field">Bio<textarea name="bio" rows="3" maxlength="1000"></textarea></label>
               <label class="checkbox-label"><input name="active" type="checkbox" checked> Visible to customers</label>
+              <fieldset class="wide-field healer-sessions"><legend>Sessions offered</legend><div id="healer-session-choices"></div></fieldset>
+              <fieldset class="wide-field healer-sessions"><legend>Available times</legend><div id="healer-time-choices" class="time-choices"></div></fieldset>
             </div>
             <div class="image-control">
               <label>Profile image (JPG, PNG, WebP, or AVIF; max 5 MB)<input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/avif"></label>
@@ -145,6 +150,50 @@
             <div class="form-actions"><button class="button button-primary" type="submit">Save healer</button><button class="button button-outline" type="button" data-cancel="healer">Cancel</button></div>
           </form>
           <div id="healer-list" class="admin-list"></div>
+        </section>
+
+        <section id="workshops-panel" class="admin-panel" hidden>
+          <div class="panel-heading"><div><h2>Workshops</h2><p>In-person workshops with a date, venue and limited seats.</p></div><button class="button button-primary" type="button" data-new="workshop">Add workshop</button></div>
+          <form id="workshop-form" class="admin-form" hidden>
+            <h3 id="workshop-form-title">Add a workshop</h3>
+            <input name="id" type="hidden">
+            <div class="admin-form-grid">
+              <label class="wide-field">Workshop name<input name="title" required maxlength="120"></label>
+              <label>Date<input name="date" type="date" required></label>
+              <label>Start time<input name="time" type="time" required></label>
+              <label class="wide-field">Venue<input name="venue" required maxlength="300"></label>
+              <label>Price per seat (₹)<input name="price" type="number" min="0" step="0.01" required></label>
+              <label>Seats<input name="seats" type="number" min="1" max="1000" step="1" required></label>
+              <label class="checkbox-label"><input name="active" type="checkbox" checked> Visible on the website</label>
+              <label class="wide-field">Description<textarea name="description" rows="3" maxlength="1500"></textarea></label>
+            </div>
+            <div class="image-control">
+              <label>Workshop image (JPG, PNG, WebP, or AVIF; max 5 MB)<input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/avif"></label>
+              <div class="image-preview" hidden>
+                <img alt="Workshop image preview">
+                <div>
+                  <span class="image-preview-label"></span>
+                  <label class="remove-image-label" hidden><input name="removeImage" type="checkbox"> Remove current image</label>
+                </div>
+              </div>
+            </div>
+            <p class="admin-message" role="status" aria-live="polite"></p>
+            <div class="form-actions"><button class="button button-primary" type="submit">Save workshop</button><button class="button button-outline" type="button" data-cancel="workshop">Cancel</button></div>
+          </form>
+          <div id="workshop-list" class="admin-list"></div>
+        </section>
+
+        <section id="gallery-panel" class="admin-panel" hidden>
+          <div class="panel-heading"><div><h2>Gallery</h2><p>Photos from your events and workshops.</p></div></div>
+          <form id="gallery-form" class="admin-form gallery-form">
+            <div class="admin-form-grid">
+              <label>Photo (JPG, PNG, WebP, or AVIF; max 5 MB)<input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/avif" required></label>
+              <label>Caption<input name="caption" maxlength="200"></label>
+            </div>
+            <p class="admin-message" role="status" aria-live="polite"></p>
+            <div class="form-actions"><button class="button button-primary" type="submit">Add photo</button></div>
+          </form>
+          <div id="gallery-list" class="gallery-admin-grid"></div>
         </section>
 
         <section id="orders-panel" class="admin-panel" hidden>

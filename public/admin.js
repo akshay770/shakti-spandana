@@ -17,6 +17,8 @@ let services = [];
 let healers = [];
 let orders = [];
 let bookings = [];
+let workshopBookings = [];
+let workshops = [];
 let settings = null;
 const lowStockLimit = 3;
 let adminToastTimer;
@@ -50,6 +52,8 @@ function showDashboard() {
   loadProducts();
   loadServices();
   loadHealers();
+  loadWorkshops();
+  loadGallery();
   loadSettings();
   loadOrders();
 }
@@ -90,8 +94,13 @@ function formatDate(value, options) {
 const formatDay = (value) => formatDate(value, { day: "numeric", month: "short", year: "numeric" });
 const formatSession = (value) => formatDate(value, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const needsAction = (order) => order.status === "pending_review" || order.status === "paid_review";
+// A package runs daily, so it is upcoming until its last day ends.
 const isUpcoming = (booking) => ["confirmed", "review"].includes(booking.status)
-  && new Date(`${booking.starts_at}:00+05:30`).getTime() + booking.duration_minutes * 60000 > Date.now();
+  && new Date(`${booking.starts_at}:00+05:30`).getTime() + ((booking.days || 1) - 1) * 86400000 + booking.duration_minutes * 60000 > Date.now();
+const sessionTimes = ["12:00", "14:00", "15:00", "16:00", "17:00"];
+const packageTimes = ["07:00", "08:00", "09:00", "19:00", "20:00"];
+const timeLabel = (time) => new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "UTC" })
+  .format(new Date(`1970-01-01T${time}:00Z`));
 
 function contactLinks(customer) {
   const digits = customer.phone.replace(/\D/g, "");
@@ -121,13 +130,14 @@ function orderCard(order) {
   const address = order.address_json ? JSON.parse(order.address_json) : null;
   const items = (order.items || []).map((item) => `${adminEscape(item.name)} × ${item.quantity}`).join(", ");
   const booking = bookings.find((item) => item.order_id === order.id);
+  const workshop = workshopBookings.find((item) => item.order_id === order.id);
   const paid = order.status === "paid" || order.status === "paid_review";
   const payment = paymentLine(order);
   return `
     <article class="admin-item">
       <div>
         <h3>${adminEscape(order.customer_name)} ${statusPill(orderStatus[order.status] || [adminEscape(order.status), "muted"])}</h3>
-        <p>${items || (booking ? `${adminEscape(booking.service_name)}, ${formatSession(booking.starts_at)}` : "Reiki session")}</p>
+        <p>${items || (booking ? `${adminEscape(booking.service_name)}, ${formatSession(booking.starts_at)}` : workshop ? `Workshop: ${adminEscape(workshop.workshop_title)}, ${workshop.seats} seat${workshop.seats > 1 ? "s" : ""}` : "Reiki session")}</p>
         <p><strong>${adminCurrency(order.amount_paise)}</strong>${address ? ` (${order.shipping_fee_paise ? `includes ${adminCurrency(order.shipping_fee_paise)} shipping` : "no shipping fee added"})` : ""}</p>
         ${address ? `<p>${adminEscape(address.address)}, ${adminEscape(address.city)}, ${adminEscape(address.state)} ${adminEscape(address.pincode)}</p>` : ""}
         ${address && paid ? `<p>Delivery: ${adminEscape(shippingStatus[order.shipment_status] || order.shipment_status)}${order.shipment_tracking ? `, waybill <a href="https://www.delhivery.com/track-v2/package/${encodeURIComponent(order.shipment_tracking)}" target="_blank" rel="noopener">${adminEscape(order.shipment_tracking)}</a>` : ""}${order.shipment_error ? `. ${adminEscape(order.shipment_error)}` : ""}</p>` : ""}
@@ -149,7 +159,7 @@ function bookingCard(booking) {
       <div>
         <h3>${formatSession(booking.starts_at)} ${statusPill(bookingStatus[booking.status] || [adminEscape(booking.status), "muted"])}</h3>
         <p><strong>${adminEscape(booking.customer_name)}</strong>, ${adminEscape(booking.phone)}</p>
-        <p>${adminEscape(booking.service_name)}, ${booking.duration_minutes} minutes with ${adminEscape(booking.healer_name || "healer to be assigned")}</p>
+        <p>${adminEscape(booking.service_name)}, ${booking.days > 1 ? `${booking.days}-day package, daily ${booking.duration_minutes} minutes` : `${booking.duration_minutes} minutes`} with ${adminEscape(booking.healer_name || "healer to be assigned")}</p>
         ${booking.status === "confirmed" ? `<small>${booking.email_status === "sent" ? "Confirmation email sent" : "Confirmation email not sent. Please message the customer."}</small>` : ""}
       </div>
       <div class="admin-item-actions">
@@ -279,7 +289,7 @@ async function loadServices() {
             <div>
               <h3>${adminEscape(service.name)}</h3>
               <p>${adminEscape(service.description)}</p>
-              <small>${service.duration_minutes} minutes · ${adminCurrency(service.price_paise)} · ${service.active ? "Visible" : "Hidden"}</small>
+              <small>${service.days > 1 ? `${service.days}-day package, daily ` : ""}${service.duration_minutes} minutes · ${adminCurrency(service.price_paise)} · ${service.active ? "Visible" : "Hidden"}</small>
             </div>
           </div>
           <div class="admin-item-actions">
@@ -446,9 +456,10 @@ function openServiceForm(service) {
     name: service.name,
     price: service.price_paise / 100,
     durationMinutes: service.duration_minutes,
+    days: service.days,
     description: service.description,
     active: service.active,
-  } : { active: true }, ["id", "name", "price", "durationMinutes", "description", "active"]);
+  } : { active: true, days: 1 }, ["id", "name", "price", "durationMinutes", "days", "description", "active"]);
   setImagePreview(form, service && service.image_path);
   form.scrollIntoView({ behavior: "smooth", block: "center" });
 }
@@ -466,6 +477,18 @@ function openHealerForm(healer) {
     bio: healer.bio,
     active: healer.active,
   } : { active: true }, ["id", "name", "title", "bio", "active"]);
+  const offered = healer && healer.service_ids ? healer.service_ids.split(",").map(Number) : null;
+  document.querySelector("#healer-session-choices").innerHTML = services.map((service) => `
+    <label class="checkbox-label"><input name="serviceIds" type="checkbox" value="${service.id}" ${!offered || offered.includes(service.id) ? "checked" : ""}> ${adminEscape(service.name)}</label>
+  `).join("") || '<p class="admin-empty">Add a Reiki session first.</p>';
+  const available = healer && healer.slot_times ? healer.slot_times.split(",") : null;
+  const timeBoxes = (times) => times.map((time) => `
+    <label class="checkbox-label"><input name="slotTimes" type="checkbox" value="${time}" ${!available || available.includes(time) ? "checked" : ""}> ${timeLabel(time)}</label>
+  `).join("");
+  document.querySelector("#healer-time-choices").innerHTML = `
+    <div><strong>Single sessions</strong>${timeBoxes(sessionTimes)}</div>
+    <div><strong>Packages (every day)</strong>${timeBoxes(packageTimes)}</div>
+  `;
   setImagePreview(form, healer && healer.image_path);
   form.scrollIntoView({ behavior: "smooth", block: "center" });
 }
@@ -483,9 +506,10 @@ async function submitCatalogForm(event, kind) {
       body: data,
     });
     form.hidden = true;
-    showAdminToast(kind === "products" ? "Product saved." : kind === "healers" ? "Healer saved." : "Reiki session saved.");
+    showAdminToast({ products: "Product saved.", healers: "Healer saved.", workshops: "Workshop saved." }[kind] || "Reiki session saved.");
     if (kind === "products") await loadProducts();
     else if (kind === "healers") await loadHealers();
+    else if (kind === "workshops") await loadWorkshops();
     else await loadServices();
   } catch (error) {
     setFormMessage(form, error.message);
@@ -497,8 +521,10 @@ async function deleteRecord(kind, id) {
     products: ["product", products, loadProducts],
     services: ["session", services, loadServices],
     healers: ["healer", healers, loadHealers],
+    workshops: ["workshop", workshops, loadWorkshops],
   }[kind];
-  const record = list.find((item) => item.id === id);
+  const record = { ...list.find((item) => item.id === id) };
+  record.name = record.name || record.title;
   const idField = { services: "service_id", healers: "healer_id" }[kind];
   const upcoming = idField ? bookings.filter((booking) => isUpcoming(booking) && booking[idField] === id).length : 0;
   const warning = upcoming
@@ -517,12 +543,13 @@ async function deleteRecord(kind, id) {
 }
 
 async function archiveRecord(kind, id) {
-  const label = kind === "healers" ? "healer" : "session";
+  const label = { healers: "healer", workshops: "workshop" }[kind] || "session";
   if (!window.confirm(`Hide this ${label} from customers? You can show it again from Edit.`)) return;
   try {
     await adminFetch(`/api/admin/${kind}/${id}`, { method: "DELETE" });
     showAdminToast("Hidden from customers.");
     if (kind === "healers") await loadHealers();
+    else if (kind === "workshops") await loadWorkshops();
     else await loadServices();
   } catch (error) {
     showAdminToast(error.message);
@@ -555,11 +582,83 @@ function renderBookings() {
     || '<p class="admin-empty">No bookings to show.</p>';
 }
 
+const workshopSeatStatus = { confirmed: "Confirmed", review: "Waiting for you", pending: "Not paid yet", rejected: "Rejected", expired: "Expired" };
+
+function renderWorkshops() {
+  document.querySelector("#workshop-list").innerHTML = workshops.map((workshop) => {
+    const attendees = workshopBookings.filter((item) => item.workshop_id === workshop.id && ["confirmed", "review"].includes(item.status));
+    return `
+      <article class="admin-item">
+        <div class="admin-item-content">
+          ${workshop.image_path ? `<img class="admin-item-image" src="${adminEscape(workshop.image_path)}" alt="">` : ""}
+          <div>
+            <h3>${adminEscape(workshop.title)}${workshop.active ? "" : ` ${statusPill(["Hidden", "muted"])}`}</h3>
+            <p>${formatSession(workshop.starts_at)} · ${adminEscape(workshop.venue)}</p>
+            <small>${adminCurrency(workshop.price_paise)} per seat · ${workshop.seats_taken} of ${workshop.seats} seats taken</small>
+            ${attendees.length ? `<ul class="attendees">${attendees.map((item) => `<li><strong>${adminEscape(item.customer_name)}</strong>, ${adminEscape(item.phone)} · ${item.seats} seat${item.seats > 1 ? "s" : ""} · ${workshopSeatStatus[item.status]}</li>`).join("")}</ul>` : ""}
+          </div>
+        </div>
+        <div class="admin-item-actions">
+          <button type="button" data-edit-workshop="${workshop.id}">Edit</button>
+          ${workshop.active ? `<button type="button" data-archive-workshop="${workshop.id}">Hide</button>` : ""}
+          <button class="is-danger" type="button" data-delete="workshops" data-id="${workshop.id}">Delete</button>
+        </div>
+      </article>
+    `;
+  }).join("") || '<p class="admin-empty">No workshops yet. Add one to show it on the website.</p>';
+}
+
+async function loadWorkshops() {
+  try {
+    workshops = (await adminFetch("/api/admin/workshops")).workshops;
+    renderWorkshops();
+  } catch (error) {
+    document.querySelector("#workshop-list").innerHTML = `<p class="admin-empty">${adminEscape(error.message)}</p>`;
+  }
+}
+
+function openWorkshopForm(workshop) {
+  const form = document.querySelector("#workshop-form");
+  form.reset();
+  form.hidden = false;
+  setFormMessage(form, "");
+  document.querySelector("#workshop-form-title").textContent = workshop ? "Edit workshop" : "Add a workshop";
+  fillForm(form, workshop ? {
+    id: workshop.id,
+    title: workshop.title,
+    date: workshop.starts_at.slice(0, 10),
+    time: workshop.starts_at.slice(11),
+    venue: workshop.venue,
+    price: workshop.price_paise / 100,
+    seats: workshop.seats,
+    description: workshop.description,
+    active: workshop.active,
+  } : { active: true }, ["id", "title", "date", "time", "venue", "price", "seats", "description", "active"]);
+  setImagePreview(form, workshop && workshop.image_path);
+  form.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+async function loadGallery() {
+  try {
+    const { photos } = await adminFetch("/api/admin/gallery");
+    document.querySelector("#gallery-list").innerHTML = photos.map((photo) => `
+      <figure>
+        <img src="${adminEscape(photo.image_path)}" alt="" loading="lazy">
+        <figcaption><span>${adminEscape(photo.caption)}</span><button class="is-danger" type="button" data-delete-photo="${photo.id}">Delete</button></figcaption>
+      </figure>
+    `).join("") || '<p class="admin-empty">No photos yet.</p>';
+  } catch (error) {
+    document.querySelector("#gallery-list").innerHTML = `<p class="admin-empty">${adminEscape(error.message)}</p>`;
+  }
+}
+
 async function loadOrders() {
   try {
     const result = await adminFetch("/api/admin/orders");
     orders = result.orders;
     bookings = result.bookings;
+    workshopBookings = result.workshopBookings || [];
+    renderWorkshops();
     renderOverview();
     renderOrders();
     renderBookings();
@@ -607,6 +706,7 @@ document.querySelectorAll("[data-new]").forEach((button) => {
   button.addEventListener("click", () => {
     if (button.dataset.new === "product") openProductForm();
     else if (button.dataset.new === "healer") openHealerForm();
+    else if (button.dataset.new === "workshop") openWorkshopForm();
     else openServiceForm();
   });
 });
@@ -668,6 +768,45 @@ document.querySelector("#healer-list").addEventListener("click", (event) => {
 document.querySelector("#product-form").addEventListener("submit", (event) => submitCatalogForm(event, "products"));
 document.querySelector("#service-form").addEventListener("submit", (event) => submitCatalogForm(event, "services"));
 document.querySelector("#healer-form").addEventListener("submit", (event) => submitCatalogForm(event, "healers"));
+document.querySelector("#workshop-form").addEventListener("submit", (event) => submitCatalogForm(event, "workshops"));
+
+document.querySelector("#workshop-list").addEventListener("click", (event) => {
+  const edit = event.target.closest("[data-edit-workshop]");
+  const archive = event.target.closest("[data-archive-workshop]");
+  if (edit) openWorkshopForm(workshops.find((item) => item.id === Number(edit.dataset.editWorkshop)));
+  if (archive) archiveRecord("workshops", Number(archive.dataset.archiveWorkshop));
+});
+
+document.querySelector("#gallery-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector("button[type=submit]");
+  button.disabled = true;
+  setFormMessage(form, "Uploading…");
+  try {
+    await adminFetch("/api/admin/gallery", { method: "POST", body: new FormData(form) });
+    form.reset();
+    setFormMessage(form, "");
+    showAdminToast("Photo added.");
+    await loadGallery();
+  } catch (error) {
+    setFormMessage(form, error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.querySelector("#gallery-list").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-delete-photo]");
+  if (!button || !window.confirm("Delete this photo from the gallery?")) return;
+  try {
+    await adminFetch(`/api/admin/gallery/${button.dataset.deletePhoto}`, { method: "DELETE" });
+    showAdminToast("Photo deleted.");
+  } catch (error) {
+    showAdminToast(error.message);
+  }
+  await loadGallery();
+});
 document.querySelectorAll('.admin-form input[type="file"]').forEach((input) => {
   input.addEventListener("change", () => updateSelectedImagePreview(input.form));
 });

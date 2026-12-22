@@ -13,9 +13,9 @@ const helmet = require("helmet");
 const { rateLimit } = require("express-rate-limit");
 const multer = require("multer");
 const sharp = require("sharp");
-const { sendBookingEmail } = require("./lib/email");
+const { sendBookingEmail, sendWorkshopEmail } = require("./lib/email");
 const db = require("./lib/store");
-const { availableSlots, isHealerSlotAvailable } = require("./lib/booking-schedule");
+const { ALL_TIMES, addDays, availableSlots } = require("./lib/booking-schedule");
 const {
   checkRazorpayKeys,
   createDelhiveryShipment,
@@ -196,9 +196,13 @@ async function removeUploadedImageIfUnused(imagePath) {
     UNION ALL
     SELECT 1 FROM healers WHERE image_path = ?
     UNION ALL
+    SELECT 1 FROM workshops WHERE image_path = ?
+    UNION ALL
+    SELECT 1 FROM gallery_photos WHERE image_path = ?
+    UNION ALL
     SELECT 1 FROM settings WHERE value = ?
     LIMIT 1
-  `).get(imagePath, imagePath, imagePath, imagePath);
+  `).get(imagePath, imagePath, imagePath, imagePath, imagePath, imagePath);
   if (referenced) return;
 
   try {
@@ -280,46 +284,81 @@ function parseBooking(input) {
   ) {
     throw httpError(400, "Choose a future session time within the next 60 days.");
   }
-  if (time !== "07:00") throw httpError(400, "Choose the 7:00 AM session time.");
+  if (!ALL_TIMES.includes(time)) throw httpError(400, "Choose one of the listed session times.");
 
   const service = db.prepare(`
-    SELECT id, name, duration_minutes, price_paise
+    SELECT id, name, duration_minutes, price_paise, days
     FROM services WHERE id = ? AND active = 1
   `).get(serviceId);
   if (!service) throw httpError(400, "This Reiki session is no longer available.");
   return { ...service, startsAt, date, timestamp };
 }
 
+function healerServiceIds(healer) {
+  return healer.service_ids ? healer.service_ids.split(",").map(Number) : [];
+}
+
+function healerOffers(healer, serviceId) {
+  const serviceIds = healerServiceIds(healer);
+  return !serviceIds.length || serviceIds.includes(serviceId);
+}
+
+function healerTimes(healer) {
+  return healer.slot_times ? healer.slot_times.split(",") : [];
+}
+
 function parseManualBooking(input) {
   const booking = parseBooking(input);
   const healerId = parsePositiveInteger(input.healerId, "Healer");
-  const healer = db.prepare("SELECT id, name FROM healers WHERE id = ? AND active = 1").get(healerId);
+  const healer = db.prepare("SELECT id, name, service_ids, slot_times FROM healers WHERE id = ? AND active = 1").get(healerId);
   if (!healer) throw httpError(400, "Choose an available healer.");
-  return { ...booking, healerId, healerName: healer.name };
+  if (!healerOffers(healer, booking.id)) throw httpError(400, "This healer does not offer this session. Choose another healer.");
+  return { ...booking, healerId, healerName: healer.name, healerTimes: healerTimes(healer) };
 }
 
+// A package booking takes its time on every one of its days, so it is returned as if it started on this date.
 function activeHealerBookingsOn(date) {
   const cutoff = new Date(Date.now() - bookingHoldMinutes * 60 * 1000).toISOString();
   return db.prepare(`
     SELECT b.order_id, b.healer_id, b.starts_at, b.duration_minutes
     FROM bookings b
     JOIN orders o ON o.id = b.order_id
-    WHERE substr(b.starts_at, 1, 10) = ?
+    WHERE substr(b.starts_at, 1, 10) <= ?
+      AND date(substr(b.starts_at, 1, 10), '+' || (b.days - 1) || ' days') >= ?
       AND (
         b.status IN ('confirmed', 'review')
         OR (b.status = 'pending' AND o.created_at >= ?)
       )
-  `).all(date, cutoff);
+  `).all(date, date, cutoff).map((booking) => ({ ...booking, starts_at: `${date}${booking.starts_at.slice(10)}` }));
+}
+
+// The times still open on the start date, and for a package on each of its days.
+function openTimes({ date, days, durationMinutes, healerId, healerTimes, excludeOrderId, now = Date.now() }) {
+  let times = null;
+  for (let index = 0; index < Math.max(days, 1) && (!times || times.length); index += 1) {
+    const day = addDays(date, index);
+    const slots = availableSlots({
+      date: day,
+      durationMinutes,
+      healerId,
+      healerTimes,
+      isPackage: days > 1,
+      now: index === 0 ? now : 0,
+      bookings: activeHealerBookingsOn(day).filter((other) => other.order_id !== excludeOrderId),
+    });
+    times = times ? times.filter((time) => slots.includes(time)) : slots;
+  }
+  return times;
 }
 
 function ensureManualBookingAvailable(booking, excludeOrderId) {
-  const bookings = activeHealerBookingsOn(booking.date)
-    .filter((other) => other.order_id !== excludeOrderId);
-  if (!availableSlots({
+  if (!openTimes({
     date: booking.date,
+    days: booking.days,
     durationMinutes: booking.duration_minutes,
     healerId: booking.healerId,
-    bookings,
+    healerTimes: booking.healerTimes,
+    excludeOrderId,
   }).includes(booking.startsAt.slice(11))) {
     throw httpError(409, "That healer is no longer available at this time. Choose another healer or date.");
   }
@@ -381,6 +420,7 @@ function publicHealer(healer) {
     title: healer.title,
     bio: healer.bio,
     imagePath: healer.image_path,
+    serviceIds: healerServiceIds(healer),
   };
 }
 
@@ -396,12 +436,68 @@ function publicProduct(product) {
   };
 }
 
+// Local "YYYY-MM-DDTHH:MM" for now, comparable with stored start times.
+function localNow() {
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
+
+// Seats held by paid, waiting-for-review and recently started orders.
+function workshopSeatsTaken(workshopId, excludeOrderId = "") {
+  const cutoff = new Date(Date.now() - bookingHoldMinutes * 60 * 1000).toISOString();
+  return db.prepare(`
+    SELECT COALESCE(SUM(w.seats), 0) AS seats
+    FROM workshop_bookings w
+    JOIN orders o ON o.id = w.order_id
+    WHERE w.workshop_id = ? AND w.order_id != ?
+      AND (w.status IN ('confirmed', 'review') OR (w.status = 'pending' AND o.created_at >= ?))
+  `).get(workshopId, excludeOrderId, cutoff).seats;
+}
+
+function publicWorkshop(workshop) {
+  return {
+    id: workshop.id,
+    title: workshop.title,
+    description: workshop.description,
+    venue: workshop.venue,
+    startsAt: workshop.starts_at,
+    pricePaise: workshop.price_paise,
+    seatsLeft: Math.max(workshop.seats - workshopSeatsTaken(workshop.id), 0),
+    imagePath: workshop.image_path,
+  };
+}
+
+function parseWorkshopBooking(input) {
+  if (!input) return null;
+  const workshopId = parsePositiveInteger(input.workshopId, "Workshop");
+  const seats = parsePositiveInteger(input.seats, "Seats", 10);
+  const workshop = db.prepare("SELECT * FROM workshops WHERE id = ? AND active = 1 AND deleted = 0").get(workshopId);
+  if (!workshop || workshop.starts_at <= localNow()) throw httpError(400, "This workshop is no longer open for booking.");
+  return { workshop, seats, pricePaise: workshop.price_paise * seats };
+}
+
+function ensureWorkshopSeats({ workshop, seats }, excludeOrderId) {
+  const left = workshop.seats - workshopSeatsTaken(workshop.id, excludeOrderId);
+  if (left < seats) {
+    throw httpError(409, left > 0 ? `Only ${left} seat${left > 1 ? "s are" : " is"} left for this workshop.` : "This workshop is full.");
+  }
+}
+
+function addWorkshopBooking(orderId, { workshop, seats }, status, createdAt) {
+  db.prepare(`
+    INSERT INTO workshop_bookings (order_id, workshop_id, workshop_title, venue, starts_at, seats, status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(orderId, workshop.id, workshop.title, workshop.venue, workshop.starts_at, seats, status, createdAt);
+}
+
 function publicService(service) {
   return {
     id: service.id,
     name: service.name,
     description: service.description,
     durationMinutes: service.duration_minutes,
+    days: service.days,
     pricePaise: service.price_paise,
     imagePath: service.image_path,
   };
@@ -490,9 +586,14 @@ app.get("/api/health", (req, res) => res.json({ status: "ok" }));
 app.get("/api/catalog", (req, res) => {
   const products = db.prepare("SELECT * FROM products WHERE active = 1 ORDER BY id").all();
   const services = db.prepare("SELECT * FROM services WHERE active = 1 ORDER BY id").all();
+  const workshops = db.prepare("SELECT * FROM workshops WHERE active = 1 AND deleted = 0 AND starts_at > ? ORDER BY starts_at")
+    .all(localNow());
+  const gallery = db.prepare("SELECT id, image_path, caption FROM gallery_photos ORDER BY id DESC").all();
   res.json({
     products: products.map(publicProduct),
     services: services.map(publicService),
+    workshops: workshops.map(publicWorkshop),
+    gallery: gallery.map((photo) => ({ id: photo.id, imagePath: photo.image_path, caption: photo.caption })),
     onlinePaymentReady: razorpayConfigured(),
     shippingFeePaise: flatShippingPaise,
   });
@@ -511,17 +612,19 @@ app.get("/api/availability", (req, res) => {
       !Number.isInteger(healerId) || healerId < 1) {
     return res.status(400).json({ error: "Choose a valid date, session, and healer." });
   }
-  const service = db.prepare("SELECT duration_minutes FROM services WHERE id = ? AND active = 1")
+  const service = db.prepare("SELECT duration_minutes, days FROM services WHERE id = ? AND active = 1")
     .get(serviceId);
   if (!service) return res.status(404).json({ error: "This Reiki session is not available." });
-  const healer = db.prepare("SELECT id FROM healers WHERE id = ? AND active = 1").get(healerId);
+  const healer = db.prepare("SELECT id, service_ids, slot_times FROM healers WHERE id = ? AND active = 1").get(healerId);
   if (!healer) return res.status(404).json({ error: "This healer is not available." });
+  if (!healerOffers(healer, serviceId)) return res.status(400).json({ error: "This healer does not offer this session." });
   return res.json({
-    slots: availableSlots({
+    slots: openTimes({
       date,
+      days: service.days,
       durationMinutes: service.duration_minutes,
       healerId,
-      bookings: activeHealerBookingsOn(date),
+      healerTimes: healerTimes(healer),
     }),
   });
 });
@@ -691,6 +794,7 @@ function normalizeService(input) {
     name: requireText(input && input.name, "Session name", 100),
     description: requireText(input.description, "Description", 1000),
     durationMinutes: parsePositiveInteger(input.durationMinutes, "Duration", 300),
+    days: input.days === undefined || input.days === "" ? 1 : parsePositiveInteger(input.days, "Number of days", 60),
     pricePaise: parsePrice(input.price),
     active: parseActive(input.active),
   };
@@ -702,10 +806,10 @@ app.post("/api/admin/services", requireAdmin, handleImageUpload, async (req, res
   let result;
   try {
     result = db.prepare(`
-      INSERT INTO services (name, description, duration_minutes, price_paise, active, image_path, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO services (name, description, duration_minutes, days, price_paise, active, image_path, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      service.name, service.description, service.durationMinutes,
+      service.name, service.description, service.durationMinutes, service.days,
       service.pricePaise, service.active, imagePath, new Date().toISOString(),
     );
   } catch (error) {
@@ -727,10 +831,10 @@ app.put("/api/admin/services/:id", requireAdmin, handleImageUpload, async (req, 
   let result;
   try {
     result = db.prepare(`
-      UPDATE services SET name = ?, description = ?, duration_minutes = ?, price_paise = ?, active = ?, image_path = ?
+      UPDATE services SET name = ?, description = ?, duration_minutes = ?, days = ?, price_paise = ?, active = ?, image_path = ?
       WHERE id = ?
     `).run(
-      service.name, service.description, service.durationMinutes,
+      service.name, service.description, service.durationMinutes, service.days,
       service.pricePaise, service.active, imagePath, id,
     );
   } catch (error) {
@@ -761,7 +865,25 @@ function normalizeHealer(input) {
     title: optionalText(input && input.title, "Healer title", 160),
     bio: optionalText(input && input.bio, "Healer bio", 1000),
     active: parseActive(input && input.active),
+    serviceIds: parseHealerServiceIds(input && input.serviceIds),
+    slotTimes: parseHealerTimes(input && input.slotTimes),
   };
+}
+
+// Ticking every time is stored as "all".
+function parseHealerTimes(value) {
+  const times = ALL_TIMES.filter((time) => [].concat(value ?? []).includes(time));
+  if (!times.length) throw httpError(400, "Tick at least one time this healer is available.");
+  return times.length === ALL_TIMES.length ? "" : times.join(",");
+}
+
+// Ticking every current session is stored as "all", so sessions added later are offered too.
+function parseHealerServiceIds(value) {
+  const chosen = [...new Set([].concat(value ?? []).map(Number))];
+  const allIds = db.prepare("SELECT id FROM services WHERE deleted = 0").all().map((service) => service.id);
+  const serviceIds = chosen.filter((id) => allIds.includes(id));
+  if (!serviceIds.length) throw httpError(400, "Tick at least one session this healer offers.");
+  return allIds.every((id) => serviceIds.includes(id)) ? "" : serviceIds.sort((a, b) => a - b).join(",");
 }
 
 app.post("/api/admin/healers", requireAdmin, handleImageUpload, async (req, res) => {
@@ -770,9 +892,9 @@ app.post("/api/admin/healers", requireAdmin, handleImageUpload, async (req, res)
   let result;
   try {
     result = db.prepare(`
-      INSERT INTO healers (name, title, bio, active, image_path, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(healer.name, healer.title, healer.bio, healer.active, imagePath, new Date().toISOString());
+      INSERT INTO healers (name, title, bio, active, image_path, service_ids, slot_times, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(healer.name, healer.title, healer.bio, healer.active, imagePath, healer.serviceIds, healer.slotTimes, new Date().toISOString());
   } catch (error) {
     if (imagePath) await removeUploadedImageIfUnused(imagePath);
     throw error;
@@ -790,8 +912,8 @@ app.put("/api/admin/healers/:id", requireAdmin, handleImageUpload, async (req, r
   const imagePath = newImagePath || (removeImage ? null : existing.image_path);
   try {
     db.prepare(`
-      UPDATE healers SET name = ?, title = ?, bio = ?, active = ?, image_path = ? WHERE id = ?
-    `).run(healer.name, healer.title, healer.bio, healer.active, imagePath, id);
+      UPDATE healers SET name = ?, title = ?, bio = ?, active = ?, image_path = ?, service_ids = ?, slot_times = ? WHERE id = ?
+    `).run(healer.name, healer.title, healer.bio, healer.active, imagePath, healer.serviceIds, healer.slotTimes, id);
   } catch (error) {
     if (newImagePath) await removeUploadedImageIfUnused(newImagePath);
     throw error;
@@ -809,7 +931,101 @@ app.delete("/api/admin/healers/:id", requireAdmin, (req, res) => {
   res.json({ archived: true });
 });
 
-for (const [table, label] of [["products", "Product"], ["services", "Session"], ["healers", "Healer"]]) {
+app.get("/api/admin/workshops", requireAdmin, (req, res) => {
+  const workshops = db.prepare("SELECT * FROM workshops WHERE deleted = 0 ORDER BY starts_at DESC").all()
+    .map((workshop) => ({ ...workshop, seats_taken: workshopSeatsTaken(workshop.id) }));
+  res.json({ workshops });
+});
+
+function normalizeWorkshop(input) {
+  const date = requireText(input && input.date, "Date", 10);
+  const time = requireText(input && input.time, "Time", 5);
+  const startsAt = `${date}T${time}`;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(startsAt) || Number.isNaN(new Date(`${startsAt}:00`).getTime())) {
+    throw httpError(400, "Choose a valid workshop date and time.");
+  }
+  return {
+    title: requireText(input.title, "Workshop name", 120),
+    description: optionalText(input.description, "Description", 1500),
+    venue: requireText(input.venue, "Venue", 300),
+    startsAt,
+    pricePaise: parsePrice(input.price),
+    seats: parsePositiveInteger(input.seats, "Seats", 1000),
+    active: parseActive(input.active),
+  };
+}
+
+app.post("/api/admin/workshops", requireAdmin, handleImageUpload, async (req, res) => {
+  const workshop = normalizeWorkshop(req.body);
+  const imagePath = await saveUploadedImage(req.file);
+  let result;
+  try {
+    result = db.prepare(`
+      INSERT INTO workshops (title, description, venue, starts_at, price_paise, seats, active, image_path, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      workshop.title, workshop.description, workshop.venue, workshop.startsAt, workshop.pricePaise,
+      workshop.seats, workshop.active, imagePath, new Date().toISOString(),
+    );
+  } catch (error) {
+    if (imagePath) await removeUploadedImageIfUnused(imagePath);
+    throw error;
+  }
+  res.status(201).json({ workshop: db.prepare("SELECT * FROM workshops WHERE id = ?").get(result.lastInsertRowid) });
+});
+
+app.put("/api/admin/workshops/:id", requireAdmin, handleImageUpload, async (req, res) => {
+  const id = parsePositiveInteger(req.params.id, "Workshop");
+  const workshop = normalizeWorkshop(req.body);
+  const existing = db.prepare("SELECT image_path FROM workshops WHERE id = ? AND deleted = 0").get(id);
+  if (!existing) throw httpError(404, "Workshop not found.");
+  const newImagePath = await saveUploadedImage(req.file);
+  const imagePath = newImagePath || (parseRemoveImage(req.body.removeImage) ? null : existing.image_path);
+  try {
+    db.prepare(`
+      UPDATE workshops SET title = ?, description = ?, venue = ?, starts_at = ?, price_paise = ?, seats = ?, active = ?, image_path = ?
+      WHERE id = ?
+    `).run(
+      workshop.title, workshop.description, workshop.venue, workshop.startsAt, workshop.pricePaise,
+      workshop.seats, workshop.active, imagePath, id,
+    );
+  } catch (error) {
+    if (newImagePath) await removeUploadedImageIfUnused(newImagePath);
+    throw error;
+  }
+  if (existing.image_path && existing.image_path !== imagePath) await removeUploadedImageIfUnused(existing.image_path);
+  res.json({ workshop: db.prepare("SELECT * FROM workshops WHERE id = ?").get(id) });
+});
+
+app.delete("/api/admin/workshops/:id", requireAdmin, (req, res) => {
+  const id = parsePositiveInteger(req.params.id, "Workshop");
+  if (!db.prepare("UPDATE workshops SET active = 0 WHERE id = ?").run(id).changes) throw httpError(404, "Workshop not found.");
+  res.json({ archived: true });
+});
+
+app.get("/api/admin/gallery", requireAdmin, (req, res) => {
+  res.json({ photos: db.prepare("SELECT * FROM gallery_photos ORDER BY id DESC").all() });
+});
+
+app.post("/api/admin/gallery", requireAdmin, handleImageUpload, async (req, res) => {
+  if (!req.file) throw httpError(400, "Choose a photo to upload.");
+  const caption = optionalText(req.body && req.body.caption, "Caption", 200);
+  const imagePath = await saveUploadedImage(req.file);
+  const result = db.prepare("INSERT INTO gallery_photos (image_path, caption, created_at) VALUES (?, ?, ?)")
+    .run(imagePath, caption, new Date().toISOString());
+  res.status(201).json({ photo: db.prepare("SELECT * FROM gallery_photos WHERE id = ?").get(result.lastInsertRowid) });
+});
+
+app.delete("/api/admin/gallery/:id", requireAdmin, async (req, res) => {
+  const id = parsePositiveInteger(req.params.id, "Photo");
+  const photo = db.prepare("SELECT image_path FROM gallery_photos WHERE id = ?").get(id);
+  if (!photo) throw httpError(404, "Photo not found.");
+  db.prepare("DELETE FROM gallery_photos WHERE id = ?").run(id);
+  await removeUploadedImageIfUnused(photo.image_path);
+  res.json({ deleted: true });
+});
+
+for (const [table, label] of [["products", "Product"], ["services", "Session"], ["healers", "Healer"], ["workshops", "Workshop"]]) {
   app.post(`/api/admin/${table}/:id/delete`, requireAdmin, async (req, res) => {
     const id = parsePositiveInteger(req.params.id, label);
     const existing = db.prepare(`SELECT image_path FROM ${table} WHERE id = ? AND deleted = 0`).get(id);
@@ -835,7 +1051,14 @@ app.get("/api/admin/orders", requireAdmin, (req, res) => {
     ORDER BY b.created_at DESC
     LIMIT 200
   `).all();
-  res.json({ orders, bookings });
+  const workshopBookings = db.prepare(`
+    SELECT w.*, o.customer_name, o.email, o.phone, o.status AS payment_status
+    FROM workshop_bookings w
+    JOIN orders o ON o.id = w.order_id
+    ORDER BY w.created_at DESC
+    LIMIT 500
+  `).all();
+  res.json({ orders, bookings, workshopBookings });
 });
 
 const shipmentsInProgress = new Set();
@@ -921,6 +1144,26 @@ app.post("/api/admin/bookings/:id/email", requireAdmin, async (req, res) => {
   res.json(await deliverBookingEmail(booking.order_id));
 });
 
+async function deliverWorkshopEmail(orderId) {
+  const workshop = db.prepare(`
+    SELECT w.*, o.customer_name, o.email
+    FROM workshop_bookings w
+    JOIN orders o ON o.id = w.order_id
+    WHERE w.order_id = ?
+  `).get(orderId);
+  if (!workshop || !["confirmed", "review"].includes(workshop.status) || workshop.email_status === "sent") return null;
+  try {
+    await sendWorkshopEmail(workshop);
+    db.prepare("UPDATE workshop_bookings SET email_status = 'sent', email_error = NULL WHERE order_id = ?").run(orderId);
+    return { status: "sent" };
+  } catch (error) {
+    db.prepare("UPDATE workshop_bookings SET email_status = 'error', email_error = ? WHERE order_id = ?")
+      .run(error.message.slice(0, 500), orderId);
+    console.error(`Workshop email failed for order ${orderId}: ${error.message}`);
+    return { status: "error", message: error.message };
+  }
+}
+
 // While Razorpay is not connected, orders and bookings arrive as requests that the admin confirms.
 app.post("/api/manual-checkout", checkoutLimiter, async (req, res) => {
   const customer = parseCustomer(req.body && req.body.customer);
@@ -928,20 +1171,24 @@ app.post("/api/manual-checkout", checkoutLimiter, async (req, res) => {
     ? parseItems(req.body.items)
     : [];
   const booking = req.body && req.body.booking ? parseManualBooking(req.body.booking) : null;
-  if (!items.length && !booking) throw httpError(400, "Add a product or choose a Reiki session.");
+  const workshop = parseWorkshopBooking(req.body && req.body.workshop);
+  if (workshop && (items.length || booking)) throw httpError(400, "Book a workshop on its own.");
+  if (!items.length && !booking && !workshop) throw httpError(400, "Add a product or choose a Reiki session.");
   const address = items.length ? parseAddress(req.body.address) : null;
   await ensureDeliverable(address);
   const shippingFeePaise = items.length ? flatShippingPaise : 0;
   const amountPaise =
     items.reduce((total, item) => total + item.price_paise * item.quantity, 0) +
     shippingFeePaise +
-    (booking ? booking.price_paise : 0);
+    (booking ? booking.price_paise : 0) +
+    (workshop ? workshop.pricePaise : 0);
   if (amountPaise < 100) throw httpError(400, "The order amount must be at least ₹1.");
 
   const internalId = crypto.randomUUID();
   const createdAt = new Date().toISOString();
   const createOrder = db.transaction(() => {
     if (booking) ensureManualBookingAvailable(booking);
+    if (workshop) ensureWorkshopSeats(workshop);
     db.prepare(`
       INSERT INTO orders
         (id, razorpay_order_id, customer_name, email, phone, address_json,
@@ -981,8 +1228,8 @@ app.post("/api/manual-checkout", checkoutLimiter, async (req, res) => {
     if (booking) {
       db.prepare(`
         INSERT INTO bookings
-          (order_id, service_id, service_name, healer_id, healer_name, starts_at, duration_minutes, status, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (order_id, service_id, service_name, healer_id, healer_name, starts_at, duration_minutes, days, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         internalId,
         booking.id,
@@ -991,10 +1238,12 @@ app.post("/api/manual-checkout", checkoutLimiter, async (req, res) => {
         booking.healerName,
         booking.startsAt,
         booking.duration_minutes,
+        booking.days,
         "review",
         createdAt,
       );
     }
+    if (workshop) addWorkshopBooking(internalId, workshop, "review", createdAt);
   });
   createOrder.immediate();
   res.status(201).json({ orderId: internalId, amountPaise });
@@ -1010,9 +1259,11 @@ app.get("/api/manual-payments/:id", (req, res) => {
     SELECT service_name, healer_name, starts_at
     FROM bookings WHERE order_id = ?
   `).get(orderId);
+  const workshop = db.prepare("SELECT workshop_title, starts_at, venue, seats FROM workshop_bookings WHERE order_id = ?").get(orderId);
   res.json({
     status: order.status,
     booking: booking || null,
+    workshop: workshop || null,
   });
 });
 
@@ -1033,10 +1284,11 @@ app.post("/api/admin/orders/:id/payment/approve", requireAdmin, async (req, res)
       WHERE id = ? AND status = 'pending_review'
     `).run(`${order.payment_method}:${orderId}`, orderId);
     db.prepare("UPDATE bookings SET status = 'confirmed' WHERE order_id = ?").run(orderId);
+    db.prepare("UPDATE workshop_bookings SET status = 'confirmed' WHERE order_id = ?").run(orderId);
     return { hasBooking: Boolean(db.prepare("SELECT 1 FROM bookings WHERE order_id = ?").get(orderId)), hasItems: Boolean(order.address_json) };
   });
   const result = approve.immediate();
-  const bookingEmail = result.hasBooking ? await deliverBookingEmail(orderId) : null;
+  const bookingEmail = result.hasBooking ? await deliverBookingEmail(orderId) : await deliverWorkshopEmail(orderId);
   const shipment = result.hasItems ? await submitShipment(orderId) : null;
   res.json({ approved: true, bookingEmail, shipment });
 });
@@ -1057,6 +1309,7 @@ app.post("/api/admin/orders/:id/payment/reject", requireAdmin, (req, res) => {
     }
     db.prepare("UPDATE orders SET status = 'rejected', stock_reserved = 0 WHERE id = ?").run(orderId);
     db.prepare("UPDATE bookings SET status = 'rejected' WHERE order_id = ?").run(orderId);
+    db.prepare("UPDATE workshop_bookings SET status = 'rejected' WHERE order_id = ?").run(orderId);
   });
   reject.immediate();
   res.json({ rejected: true });
@@ -1068,19 +1321,23 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     ? parseItems(req.body.items)
     : [];
   const booking = req.body && req.body.booking ? parseManualBooking(req.body.booking) : null;
+  const workshop = parseWorkshopBooking(req.body && req.body.workshop);
   // Lets a customer who closed the payment window try again for the slot they are already holding.
   const previousOrderId = optionalText(req.body && req.body.previousOrderId, "Previous order", 50);
-  if (!items.length && !booking) throw httpError(400, "Add a product or choose a Reiki session.");
+  if (workshop && (items.length || booking)) throw httpError(400, "Book a workshop on its own.");
+  if (!items.length && !booking && !workshop) throw httpError(400, "Add a product or choose a Reiki session.");
   const address = items.length ? parseAddress(req.body.address) : null;
   await ensureDeliverable(address);
   const shippingFeePaise = items.length ? flatShippingPaise : 0;
   const amountPaise =
     items.reduce((total, item) => total + item.price_paise * item.quantity, 0) +
     shippingFeePaise +
-    (booking ? booking.price_paise : 0);
+    (booking ? booking.price_paise : 0) +
+    (workshop ? workshop.pricePaise : 0);
   if (amountPaise < 100) throw httpError(400, "The order amount must be at least ₹1.");
 
   if (booking) ensureManualBookingAvailable(booking, previousOrderId);
+  if (workshop) ensureWorkshopSeats(workshop, previousOrderId);
 
   const internalId = crypto.randomUUID();
   let providerOrder;
@@ -1108,7 +1365,16 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
         )
       `).run(previousOrderId);
     }
+    if (workshop && previousOrderId) {
+      db.prepare(`
+        UPDATE workshop_bookings SET status = 'expired'
+        WHERE order_id = ? AND status = 'pending' AND order_id IN (
+          SELECT id FROM orders WHERE status = 'pending' AND payment_method = 'razorpay'
+        )
+      `).run(previousOrderId);
+    }
     if (booking) ensureManualBookingAvailable(booking);
+    if (workshop) ensureWorkshopSeats(workshop);
     db.prepare(`
       INSERT INTO orders
         (id, razorpay_order_id, customer_name, email, phone, address_json, amount_paise, shipping_fee_paise, created_at)
@@ -1138,8 +1404,8 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     if (booking) {
       db.prepare(`
         INSERT INTO bookings
-          (order_id, service_id, service_name, healer_id, healer_name, starts_at, duration_minutes, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          (order_id, service_id, service_name, healer_id, healer_name, starts_at, duration_minutes, days, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         internalId,
         booking.id,
@@ -1148,9 +1414,11 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
         booking.healerName,
         booking.startsAt,
         booking.duration_minutes,
+        booking.days,
         createdAt,
       );
     }
+    if (workshop) addWorkshopBooking(internalId, workshop, "pending", createdAt);
   });
   saveOrder.immediate();
 
@@ -1186,6 +1454,7 @@ async function processCapturedPayment(orderId, paymentId) {
   await confirmRazorpayPayment(paymentId, orderId, order.amount_paise);
   const items = db.prepare("SELECT * FROM order_items WHERE order_id = ?").all(order.id);
   const booking = db.prepare("SELECT * FROM bookings WHERE order_id = ?").get(order.id);
+  const workshopBooking = db.prepare("SELECT * FROM workshop_bookings WHERE order_id = ?").get(order.id);
 
   const finalizePayment = db.transaction(() => {
     const currentOrder = db.prepare("SELECT status, payment_id, shipment_status FROM orders WHERE id = ?")
@@ -1208,14 +1477,16 @@ async function processCapturedPayment(orderId, paymentId) {
     }
     let bookingAvailable = true;
     if (booking) {
-      const date = booking.starts_at.slice(0, 10);
-      bookingAvailable = isHealerSlotAvailable({
-        date,
-        time: booking.starts_at.slice(11),
+      const healer = db.prepare("SELECT slot_times FROM healers WHERE id = ?").get(booking.healer_id);
+      bookingAvailable = openTimes({
+        date: booking.starts_at.slice(0, 10),
+        days: booking.days,
         durationMinutes: booking.duration_minutes,
         healerId: booking.healer_id,
-        bookings: activeHealerBookingsOn(date).filter((other) => other.order_id !== order.id),
-      });
+        healerTimes: healer ? healerTimes(healer) : [],
+        excludeOrderId: order.id,
+        now: 0,
+      }).includes(booking.starts_at.slice(11));
     }
 
     if (hasStock) {
@@ -1224,6 +1495,13 @@ async function processCapturedPayment(orderId, paymentId) {
         const result = decrement.run(item.quantity, item.product_id, item.quantity);
         if (!result.changes) hasStock = false;
       }
+    }
+
+    if (workshopBooking) {
+      const workshop = db.prepare("SELECT seats FROM workshops WHERE id = ?").get(workshopBooking.workshop_id);
+      bookingAvailable = Boolean(workshop) && workshop.seats - workshopSeatsTaken(workshopBooking.workshop_id, order.id) >= workshopBooking.seats;
+      db.prepare("UPDATE workshop_bookings SET status = ? WHERE order_id = ?")
+        .run(bookingAvailable ? "confirmed" : "review", order.id);
     }
 
     const status = hasStock && bookingAvailable ? "paid" : "paid_review";
@@ -1255,6 +1533,7 @@ async function processCapturedPayment(orderId, paymentId) {
   const bookingEmail = booking && (finalized.bookingAvailable || finalized.status === "paid_review")
     ? await deliverBookingEmail(order.id)
     : null;
+  if (workshopBooking) await deliverWorkshopEmail(order.id);
   let shipmentStatus = items.length ? (finalized.hasStock ? "pending" : "needs_review") : "not_required";
   if (items.length && finalized.hasStock) {
     const shipment = await submitShipment(order.id);

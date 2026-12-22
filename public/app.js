@@ -9,6 +9,8 @@ let language = savedLanguage === "kn" ? "kn" : "en";
 const cart = new Map();
 let catalog = { products: [], services: [], onlinePaymentReady: false, shippingFeePaise: 0 };
 let healers = [];
+// Set when a visitor books from a healer's profile, so booking starts with that healer.
+let preferredHealerId = 0;
 let activeManualOrder = null;
 let lastOnlineOrderId = "";
 let manualPaymentPoll;
@@ -72,6 +74,17 @@ function localizedCatalogText(item, type, field) {
   return translatedItem ? translatedItem[field] : item[field];
 }
 
+// "30 minutes", or for a package "21 days · 30 minutes daily".
+function serviceLength(service) {
+  return service.days > 1
+    ? t("packageLength", { days: service.days, minutes: service.durationMinutes })
+    : `${service.durationMinutes} ${t("minutes")}`;
+}
+
+function currentService() {
+  return catalog.services.find((item) => item.id === Number(document.querySelector("#booking-service-id").value));
+}
+
 function serviceImage(service, index) {
   if (service.imagePath) return service.imagePath;
   const name = service.name.toLowerCase();
@@ -95,32 +108,37 @@ function productImage(product) {
   }[product.category] || "/images/crystal-selection.webp";
 }
 
+function serviceCard(service, index) {
+  const name = localizedCatalogText(service, "services", "name");
+  const description = localizedCatalogText(service, "services", "description");
+  return `
+    <article class="service-card">
+      <figure class="service-photo">
+        <img src="${escapeHtml(serviceImage(service, index))}" alt="${escapeHtml(t("serviceAlt", { name }))}" loading="lazy">
+        <h3>${escapeHtml(name)}</h3>
+      </figure>
+      <div class="service-body">
+        <p>${escapeHtml(description)}</p>
+        <div class="service-meta">
+          <span>${escapeHtml(serviceLength(service))}</span>
+          <strong>${currency.format(service.pricePaise / 100)}</strong>
+        </div>
+        <button class="button button-primary" type="button" data-book="${service.id}">${escapeHtml(t("bookNow"))}</button>
+      </div>
+    </article>
+  `;
+}
+
+// Single sessions and multi-day packages each get their own section.
 function renderServices() {
   const grid = document.querySelector("#service-grid");
-  if (!catalog.services.length) {
-    grid.innerHTML = `<p class="loading-note">${escapeHtml(t("sessionUnavailable"))}</p>`;
-    return;
-  }
-  grid.innerHTML = catalog.services.map((service, index) => {
-    const name = localizedCatalogText(service, "services", "name");
-    const description = localizedCatalogText(service, "services", "description");
-    return `
-      <article class="service-card">
-        <figure class="service-photo">
-          <img src="${escapeHtml(serviceImage(service, index))}" alt="${escapeHtml(t("serviceAlt", { name }))}" loading="lazy">
-          <h3>${escapeHtml(name)}</h3>
-        </figure>
-        <div class="service-body">
-          <p>${escapeHtml(description)}</p>
-          <div class="service-meta">
-            <span>${service.durationMinutes} ${escapeHtml(t("minutes"))}</span>
-            <strong>${currency.format(service.pricePaise / 100)}</strong>
-          </div>
-          <button class="button button-primary" type="button" data-book="${service.id}">${escapeHtml(t("bookNow"))}</button>
-        </div>
-      </article>
-    `;
-  }).join("");
+  const sessions = catalog.services.filter((service) => !(service.days > 1));
+  const packages = catalog.services.filter((service) => service.days > 1);
+  grid.innerHTML = sessions.length
+    ? sessions.map(serviceCard).join("")
+    : `<p class="loading-note">${escapeHtml(t("sessionUnavailable"))}</p>`;
+  document.querySelector("#package-grid").innerHTML = packages.map(serviceCard).join("");
+  showWhenFilled("packages", packages.length > 0);
 }
 
 function renderProducts() {
@@ -179,14 +197,26 @@ function renderHeroTiles() {
   container.innerHTML = row(half) + row([...half.slice(offset), ...half.slice(0, offset)]);
 }
 
+function healerOffers(healer, serviceId) {
+  return !healer.serviceIds?.length || healer.serviceIds.includes(serviceId);
+}
+
+function healerBio(healer) {
+  return translations[language].healerBios?.[healer.bio] || healer.bio;
+}
+
 function renderHealers() {
   const grid = document.querySelector("#healer-grid");
   if (!healers.length) {
     grid.innerHTML = `<p class="loading-note">${escapeHtml(t("healerUnavailable"))}</p>`;
     return;
   }
-  grid.innerHTML = healers.map((healer) => `
-    <article class="healer-card on-dark">
+  // The row repeats so the drift never shows a gap; only the first copy of each healer is reachable by keyboard.
+  const half = [];
+  while (half.length < 8) half.push(...healers);
+  const card = (healer, copy) => `
+    <article class="healer-card on-dark"${copy ? ' aria-hidden="true"' : ""}>
+      <button class="healer-open" type="button" data-healer="${healer.id}" aria-label="${escapeHtml(healer.name)}"${copy ? ' tabindex="-1"' : ""}></button>
       <div class="healer-portrait">${healer.imagePath
         ? `<img class="healer-photo" src="${escapeHtml(healer.imagePath)}" alt="${escapeHtml(healer.name)}" loading="lazy">`
         : `<div class="healer-photo" role="img" aria-label="${escapeHtml(healer.name)}"></div>`}</div>
@@ -195,11 +225,31 @@ function renderHealers() {
         ${healer.title ? `<p class="healer-title">${escapeHtml(healer.title)}</p>` : ""}
       </div>
       <div class="healer-info">
-        ${healer.bio ? `<p class="healer-bio">${escapeHtml(translations[language].healerBios?.[healer.bio] || healer.bio)}</p>` : ""}
-        <a class="text-link" href="#sessions">${escapeHtml(t("findSession"))} <span aria-hidden="true">→</span></a>
+        ${healer.bio ? `<p class="healer-bio">${escapeHtml(healerBio(healer))}</p>` : ""}
+        <a class="text-link" href="#sessions"${copy ? ' tabindex="-1"' : ""}>${escapeHtml(t("findSession"))} <span aria-hidden="true">→</span></a>
       </div>
-    </article>
-  `).join("");
+    </article>`;
+  grid.innerHTML = `<div class="healer-row" style="--drift-time: ${half.length * 7}s">${[...half, ...half].map((healer, index) => card(healer, index >= healers.length)).join("")}</div>`;
+}
+
+function openHealer(healerId) {
+  const healer = healers.find((item) => item.id === healerId);
+  if (!healer) return;
+  const sessions = catalog.services.filter((service) => healerOffers(healer, service.id));
+  document.querySelector("#healer-profile").innerHTML = `
+    ${healer.imagePath ? `<img class="healer-profile-photo" src="${escapeHtml(healer.imagePath)}" alt="${escapeHtml(healer.name)}">` : ""}
+    <h2>${escapeHtml(healer.name)}</h2>
+    ${healer.title ? `<p class="eyebrow">${escapeHtml(healer.title)}</p>` : ""}
+    ${healer.bio ? `<p class="healer-profile-bio">${escapeHtml(healerBio(healer))}</p>` : ""}
+    ${sessions.length ? `<h3>${escapeHtml(t("healerSessions"))}</h3>
+    <ul class="healer-sessions">${sessions.map((service) => `
+      <li>
+        <span><strong>${escapeHtml(localizedCatalogText(service, "services", "name"))}</strong><small>${escapeHtml(serviceLength(service))} · ${currency.format(service.pricePaise / 100)}</small></span>
+        <button class="button button-primary" type="button" data-book-healer="${healer.id}" data-service="${service.id}">${escapeHtml(t("bookNow"))}</button>
+      </li>`).join("")}
+    </ul>` : ""}
+  `;
+  document.querySelector("#healer-dialog").showModal();
 }
 
 function bookingChoice(name) {
@@ -207,8 +257,11 @@ function bookingChoice(name) {
 }
 
 function renderBookingHealers() {
-  const selected = Number(bookingChoice("healerId")) || healers[0]?.id;
-  document.querySelector("#booking-healers").innerHTML = healers.map((healer) => `
+  const serviceId = Number(document.querySelector("#booking-service-id").value);
+  const offering = healers.filter((healer) => healerOffers(healer, serviceId));
+  const ids = offering.map((healer) => healer.id);
+  const selected = [preferredHealerId, Number(bookingChoice("healerId"))].find((id) => ids.includes(id)) || ids[0];
+  document.querySelector("#booking-healers").innerHTML = offering.map((healer) => `
     <label class="choice">
       <input type="radio" name="healerId" value="${healer.id}" ${healer.id === selected ? "checked" : ""} required>
       <span>
@@ -222,11 +275,13 @@ function renderBookingHealers() {
 function renderBookingDates() {
   const locale = language === "kn" ? "kn-IN" : "en-IN";
   const part = (date, options) => new Intl.DateTimeFormat(locale, options).format(date);
+  // Single sessions run Monday to Saturday; packages run every day, so they may start on a Sunday.
+  const isPackage = currentService()?.days > 1;
   const days = Array.from({ length: 59 }, (_, index) => {
     const date = new Date();
     date.setDate(date.getDate() + index + 1);
     return date;
-  });
+  }).filter((date) => isPackage || date.getDay() !== 0);
   const container = document.querySelector("#booking-dates");
   container.innerHTML = days.map((date, index) => `
     <label class="choice">
@@ -270,6 +325,8 @@ function renderPaymentNotes() {
   document.querySelector("#checkout-submit").textContent = t(online ? "continueManualPayment" : "placeOrderRequest");
   document.querySelector("#booking-payment-note").textContent = t(online ? "onlinePaymentNote" : "bookingRequestNote");
   document.querySelector("#booking-submit").textContent = t(online ? "continueManualPayment" : "submitBookingRequest");
+  document.querySelector("#workshop-payment-note").textContent = t(online ? "onlinePaymentNote" : "bookingRequestNote");
+  document.querySelector("#workshop-submit").textContent = t(online ? "continueManualPayment" : "submitBookingRequest");
 }
 
 async function loadCatalog() {
@@ -277,6 +334,8 @@ async function loadCatalog() {
     const response = await fetch("/api/catalog");
     if (!response.ok) throw new Error(t("shopLoadError"));
     catalog = await response.json();
+    renderWorkshops();
+    renderGallery();
     renderServices();
     renderProducts();
     renderHeroTiles();
@@ -286,6 +345,77 @@ async function loadCatalog() {
     document.querySelector("#service-grid").innerHTML = `<p class="loading-note">${escapeHtml(error.message)}</p>`;
     document.querySelector("#product-grid").innerHTML = `<p class="loading-note">${escapeHtml(error.message)}</p>`;
   }
+}
+
+// Sections and links marked data-needs show only when there is something to show.
+function showWhenFilled(name, filled) {
+  document.querySelectorAll(`[data-needs="${name}"]`).forEach((element) => { element.hidden = !filled; });
+}
+
+function workshopWhen(workshop) {
+  return new Intl.DateTimeFormat(language === "kn" ? "kn-IN" : "en-IN", {
+    dateStyle: "full", timeStyle: "short", timeZone: "Asia/Kolkata",
+  }).format(new Date(`${workshop.startsAt}:00+05:30`));
+}
+
+function renderWorkshops() {
+  const workshops = catalog.workshops || [];
+  showWhenFilled("workshops", workshops.length > 0);
+  document.querySelector("#workshop-grid").innerHTML = workshops.map((workshop, index) => `
+    <article class="service-card">
+      <figure class="service-photo">
+        <img src="${escapeHtml(workshop.imagePath || (index % 2 ? "/images/meditation.webp" : "/images/reiki-session.webp"))}" alt="" loading="lazy">
+        <h3>${escapeHtml(workshop.title)}</h3>
+      </figure>
+      <div class="service-body">
+        <ul class="workshop-facts">
+          <li>${escapeHtml(workshopWhen(workshop))}</li>
+          <li>${escapeHtml(workshop.venue)}</li>
+        </ul>
+        ${workshop.description ? `<p>${escapeHtml(workshop.description)}</p>` : ""}
+        <div class="service-meta">
+          <span>${escapeHtml(workshop.seatsLeft ? t("seatsLeft", { count: workshop.seatsLeft }) : t("workshopFull"))}</span>
+          <strong>${currency.format(workshop.pricePaise / 100)}</strong>
+        </div>
+        ${workshop.seatsLeft
+          ? `<button class="button button-primary" type="button" data-workshop="${workshop.id}">${escapeHtml(t("bookSeat"))}</button>`
+          : `<p class="workshop-full">${escapeHtml(t("workshopFull"))}</p>`}
+      </div>
+    </article>
+  `).join("");
+}
+
+function renderGallery() {
+  const photos = catalog.gallery || [];
+  showWhenFilled("gallery", photos.length > 0);
+  document.querySelector("#gallery-grid").innerHTML = photos.map((photo) => `
+    <button class="gallery-item" type="button" data-photo="${photo.id}" aria-label="${escapeHtml(photo.caption || t("galleryTitle"))}">
+      <img src="${escapeHtml(photo.imagePath)}" alt="" loading="lazy">
+      ${photo.caption ? `<span>${escapeHtml(photo.caption)}</span>` : ""}
+    </button>
+  `).join("");
+}
+
+function updateWorkshopTotal() {
+  const workshop = catalog.workshops.find((item) => item.id === Number(document.querySelector("#workshop-id").value));
+  if (!workshop) return;
+  const seats = Number(document.querySelector("#workshop-seats").value) || 1;
+  document.querySelector("#workshop-total").textContent = currency.format((workshop.pricePaise * seats) / 100);
+}
+
+function openWorkshop(workshopId) {
+  const workshop = catalog.workshops.find((item) => item.id === workshopId);
+  if (!workshop || !workshop.seatsLeft) return;
+  const form = document.querySelector("#workshop-form");
+  document.querySelector("#workshop-id").value = String(workshop.id);
+  document.querySelector("#workshop-title").textContent = workshop.title;
+  document.querySelector("#workshop-details").textContent = `${workshopWhen(workshop)} · ${workshop.venue}`;
+  document.querySelector("#workshop-seats").innerHTML = Array.from({ length: Math.min(workshop.seatsLeft, 10) }, (_, index) =>
+    `<option value="${index + 1}">${index + 1}</option>`).join("");
+  form.querySelector(".form-error").textContent = "";
+  form.querySelector('button[type="submit"]').disabled = false;
+  updateWorkshopTotal();
+  document.querySelector("#workshop-dialog").showModal();
 }
 
 async function loadHealers() {
@@ -345,9 +475,13 @@ function formatSlot(slot) {
 function updateBookingDetails(serviceId) {
   const service = catalog.services.find((item) => item.id === serviceId);
   if (!service) return;
+  if (!healers.some((healer) => healerOffers(healer, serviceId))) {
+    showToast(t("sessionCheckoutUnavailable"));
+    return;
+  }
   const name = localizedCatalogText(service, "services", "name");
   const description = localizedCatalogText(service, "services", "description");
-  const duration = `${service.durationMinutes} ${t("minutes")}`;
+  const duration = serviceLength(service);
   document.querySelector("#booking-title").textContent = name;
   document.querySelector("#booking-description").textContent =
     `${duration} · ${currency.format(service.pricePaise / 100)}. ${description}`;
@@ -387,12 +521,11 @@ async function beginManualCheckout(payload, errorElement) {
       cart.clear();
       loadCatalog();
     }
-    document.querySelector("#booking-dialog").close();
-    document.querySelector("#cart-dialog").close();
+    errorElement.closest("dialog").close();
     showPaymentResult(
-      t(payload.booking ? "bookingRequestEyebrow" : "orderRequestEyebrow"),
+      t(payload.booking || payload.workshop ? "bookingRequestEyebrow" : "orderRequestEyebrow"),
       t("bookingRequestTitle"),
-      t(payload.booking ? "bookingRequestSubmitted" : "orderRequestSubmitted"),
+      t(payload.booking ? "bookingRequestSubmitted" : payload.workshop ? "workshopRequestSubmitted" : "orderRequestSubmitted"),
     );
     scheduleManualPaymentCheck();
   } catch (error) {
@@ -455,7 +588,7 @@ async function beginOnlineCheckout(payload, errorElement) {
       amount: order.amount,
       currency: order.currency,
       name: "Shakti Spandana",
-      description: t(payload.booking ? "bookingOrder" : "shopOrder"),
+      description: t(payload.booking ? "bookingOrder" : payload.workshop ? "workshopOrder" : "shopOrder"),
       prefill: { name: order.customer.name, email: order.customer.email, contact: order.customer.phone },
       theme: { color: "#6a4630" },
       handler: (result) => {
@@ -509,7 +642,8 @@ async function finishOnlinePayment(payment, payload) {
     else if (payload.booking) {
       const healer = healers.find((item) => item.id === payload.booking.healerId);
       status.textContent = bookingConfirmedMessage(healer ? healer.name : "", payload.booking.startsAt);
-    } else status.textContent = t("orderConfirmed");
+    } else if (payload.workshop) status.textContent = t("workshopConfirmed");
+    else status.textContent = t("orderConfirmed");
     if (payload.items) cart.clear();
     await loadCatalog();
   } catch {
@@ -530,7 +664,7 @@ async function checkManualPaymentStatus() {
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || t("paymentStatusRetry"));
     if (result.status === "pending_review") {
-      statusElement.textContent = t(result.booking ? "bookingRequestSubmitted" : "orderRequestSubmitted");
+      statusElement.textContent = t(result.booking ? "bookingRequestSubmitted" : result.workshop ? "workshopRequestSubmitted" : "orderRequestSubmitted");
       scheduleManualPaymentCheck();
       return;
     }
@@ -539,7 +673,7 @@ async function checkManualPaymentStatus() {
       const booking = result.booking;
       const message = booking
         ? bookingConfirmedMessage(booking.healer_name, booking.starts_at)
-        : t("paymentOrderConfirmed");
+        : result.workshop ? t("workshopConfirmed") : t("paymentOrderConfirmed");
       statusElement.textContent = message;
       showToast(message);
       cart.clear();
@@ -573,6 +707,8 @@ document.querySelector("#language-toggle").addEventListener("click", () => {
   renderPaymentNotes();
   renderHealers();
   renderHeroTiles();
+  renderWorkshops();
+  renderGallery();
 
   const serviceId = Number(document.querySelector("#booking-service-id").value);
   if (serviceId) updateBookingDetails(serviceId);
@@ -593,10 +729,56 @@ document.querySelector("#primary-nav").addEventListener("click", (event) => {
   }
 });
 
-document.querySelector("#service-grid").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-book]");
-  if (button) openBooking(Number(button.dataset.book));
+document.querySelector("#healer-grid").addEventListener("click", (event) => {
+  const card = event.target.closest("[data-healer]");
+  if (card) openHealer(Number(card.dataset.healer));
 });
+
+document.querySelector("#healer-profile").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-book-healer]");
+  if (!button) return;
+  preferredHealerId = Number(button.dataset.bookHealer);
+  document.querySelector("#healer-dialog").close();
+  openBooking(Number(button.dataset.service));
+});
+
+document.querySelector("#workshop-grid").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-workshop]");
+  if (button) openWorkshop(Number(button.dataset.workshop));
+});
+
+document.querySelector("#workshop-seats").addEventListener("change", updateWorkshopTotal);
+
+document.querySelector("#workshop-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = new FormData(event.currentTarget);
+  startCheckout(
+    {
+      customer: { name: form.get("name"), email: form.get("email"), phone: form.get("phone") },
+      workshop: { workshopId: Number(document.querySelector("#workshop-id").value), seats: Number(form.get("seats")) },
+    },
+    event.currentTarget.querySelector(".form-error"),
+  );
+});
+
+document.querySelector("#gallery-grid").addEventListener("click", (event) => {
+  const item = event.target.closest("[data-photo]");
+  if (!item) return;
+  const photo = catalog.gallery.find((entry) => entry.id === Number(item.dataset.photo));
+  document.querySelector("#photo-large").src = photo.imagePath;
+  document.querySelector("#photo-large").alt = photo.caption;
+  document.querySelector("#photo-caption").textContent = photo.caption;
+  document.querySelector("#photo-dialog").showModal();
+});
+
+for (const grid of ["#service-grid", "#package-grid"]) {
+  document.querySelector(grid).addEventListener("click", (event) => {
+    const button = event.target.closest("[data-book]");
+    if (!button) return;
+    preferredHealerId = 0;
+    openBooking(Number(button.dataset.book));
+  });
+}
 
 function addToBag(productId) {
   const product = catalog.products.find((item) => item.id === productId);

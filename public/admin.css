@@ -22,6 +22,19 @@
 .admin-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 17px; }
 .admin-form .wide-field { grid-column: 1/-1; }
 .admin-form .checkbox-label { display: flex; align-items: center; gap: 9px; }
+.healer-sessions { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; border: 0; }
+.healer-sessions legend { margin-bottom: 4px; color: var(--brand); font-size: 15px; font-weight: 600; }
+.healer-sessions .checkbox-label { margin: 4px 0; font-weight: 400; }
+.time-choices { display: grid; gap: 6px; }
+.gallery-form { margin-bottom: 20px; }
+.gallery-admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; }
+.gallery-admin-grid figure { margin: 0; overflow: hidden; border-radius: 16px; background: #fff; box-shadow: 0 2px 10px rgba(40, 22, 12, .08); }
+.gallery-admin-grid img { display: block; width: 100%; height: 150px; object-fit: cover; }
+.gallery-admin-grid figcaption { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; font-size: 14px; }
+.attendees { margin: 10px 0 0; padding: 0; list-style: none; font-size: 14px; }
+.attendees li { padding: 4px 0; border-top: 1px solid rgba(40, 22, 12, .08); }
+.time-choices > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
+.time-choices strong { min-width: 150px; color: var(--muted); font-size: 14px; font-weight: 600; }
 .admin-form .checkbox-label input { width: 17px; min-height: auto; height: 17px; accent-color: var(--brand); }
 .admin-form textarea { resize: vertical; }
 .image-control { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 520px; }

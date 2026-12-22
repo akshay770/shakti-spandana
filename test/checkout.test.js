@@ -29,8 +29,9 @@ const address = { address: "1 Test Road", city: "Mysuru", state: "Karnataka", pi
 
 function bookingIn(days) {
   const date = new Date(Date.now() + days * 86400000);
+  if (date.getDay() === 0) date.setDate(date.getDate() + 1); // No sessions on Sunday.
   const day = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
-  return { serviceId: 1, healerId: 1, startsAt: `${day}T07:00` };
+  return { serviceId: 1, healerId: 1, startsAt: `${day}T12:00` };
 }
 
 function sign(orderId, paymentId) {
@@ -183,6 +184,70 @@ test("finds a payment when the customer closed the page early", async () => {
   assert.equal(status, "paid");
 });
 
+test("a healer can only be booked for the sessions they offer", async () => {
+  const { healers } = (await call("GET", "/api/healers")).body;
+  const founder = healers.find((healer) => healer.name === "Bhagyashree");
+  assert.deepEqual(founder.serviceIds, [], "a new healer offers every session");
+
+  const fields = { name: founder.name, title: founder.title, bio: founder.bio, active: "true", slotTimes: ["07:00", "12:00", "14:00"] };
+  assert.equal((await call("PUT", `/api/admin/healers/${founder.id}`, { ...fields, serviceIds: [] })).status, 400);
+  assert.equal((await call("PUT", `/api/admin/healers/${founder.id}`, { ...fields, serviceIds: ["2"] })).status, 200);
+  const updated = (await call("GET", "/api/healers")).body.healers.find((healer) => healer.id === founder.id);
+  assert.deepEqual(updated.serviceIds, [2]);
+
+  const booking = { ...bookingIn(9), healerId: founder.id };
+  const [date] = booking.startsAt.split("T");
+  assert.equal((await call("GET", `/api/availability?date=${date}&serviceId=1&healerId=${founder.id}`)).status, 400);
+  assert.equal((await call("POST", "/api/checkout", { customer, booking })).status, 400);
+  assert.equal((await call("GET", `/api/availability?date=${date}&serviceId=2&healerId=${founder.id}`)).status, 200);
+});
+
+test("a package holds its time with that healer on every one of its days", async () => {
+  const created = await call("POST", "/api/admin/services", {
+    name: "21 Days Healing", description: "Daily distance Reiki.", price: "2100", durationMinutes: "30", days: "21", active: "true",
+  });
+  assert.equal(created.status, 201);
+  const serviceId = created.body.service.id;
+  const start = bookingIn(20).startsAt.slice(0, 10);
+  const later = new Date(`${start}T12:00:00`);
+  later.setDate(later.getDate() + 6);
+  const laterDay = [later.getFullYear(), String(later.getMonth() + 1).padStart(2, "0"), String(later.getDate()).padStart(2, "0")].join("-");
+  const times = async (date) => (await call("GET", `/api/availability?date=${date}&serviceId=${serviceId}&healerId=1`)).body.slots;
+
+  assert.deepEqual(await times(start), ["07:00", "08:00", "09:00", "19:00", "20:00"]);
+  const book = (date, time) => call("POST", "/api/manual-checkout", {
+    customer, booking: { serviceId, healerId: 1, startsAt: `${date}T${time}` },
+  });
+  assert.equal((await book(start, "12:00")).status, 409, "a package cannot use a single-session time");
+  assert.equal((await book(start, "07:00")).status, 201);
+  assert.ok(!(await times(laterDay)).includes("07:00"), "day 7 of the package is taken too");
+  assert.equal((await book(laterDay, "07:00")).status, 409);
+  assert.equal((await book(laterDay, "08:00")).status, 201);
+});
+
+test("a workshop sells only the seats it has", async () => {
+  const date = bookingIn(15).startsAt.slice(0, 10);
+  const created = await call("POST", "/api/admin/workshops", {
+    title: "Reiki Level 1", description: "One day, in person.", venue: "Mysuru", date, time: "10:00", price: "1500", seats: "3", active: "true",
+  });
+  assert.equal(created.status, 201);
+  const workshopId = created.body.workshop.id;
+  const seatsLeft = async () => (await call("GET", "/api/catalog")).body.workshops.find((item) => item.id === workshopId).seatsLeft;
+  const book = (seats) => call("POST", "/api/manual-checkout", { customer, workshop: { workshopId, seats } });
+
+  const first = await book(2);
+  assert.equal(first.status, 201);
+  assert.equal(first.body.amountPaise, 300000);
+  assert.equal(await seatsLeft(), 1);
+  assert.equal((await book(2)).status, 409);
+  assert.equal((await call("POST", "/api/manual-checkout", { customer, workshop: { workshopId, seats: 1 }, booking: bookingIn(15) })).status, 400);
+
+  assert.equal((await call("POST", `/api/admin/orders/${first.body.orderId}/payment/reject`)).status, 200);
+  assert.equal(await seatsLeft(), 3);
+  const { workshopBookings } = (await call("GET", "/api/admin/orders")).body;
+  assert.equal(workshopBookings.find((item) => item.order_id === first.body.orderId).status, "rejected");
+});
+
 test("deleting removes a record everywhere but keeps past orders", async () => {
   const ordersBefore = (await call("GET", "/api/admin/orders")).body;
   for (const [kind, id] of [["products", 2], ["services", 1], ["healers", 1]]) {
@@ -193,7 +258,7 @@ test("deleting removes a record everywhere but keeps past orders", async () => {
   const catalog = (await call("GET", "/api/catalog")).body;
   assert.ok(!catalog.products.some((item) => item.id === 2));
   assert.ok(!catalog.services.some((item) => item.id === 1));
-  assert.deepEqual((await call("GET", "/api/healers")).body.healers, []);
+  assert.deepEqual((await call("GET", "/api/healers")).body.healers.map((healer) => healer.name), ["Bhagyashree"]);
   assert.deepEqual((await call("GET", "/api/admin/orders")).body, ordersBefore);
 
   const signedIn = cookie;
