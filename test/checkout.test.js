@@ -24,6 +24,19 @@ async function call(method, url, body) {
   return { status: response.status, body: await response.json() };
 }
 
+// Sends a form the way the admin page does: every field as a multipart part, plus image files.
+async function upload(method, url, fields, images = []) {
+  const form = new FormData();
+  for (const [name, value] of Object.entries(fields)) {
+    for (const item of [].concat(value)) form.append(name, String(item));
+  }
+  for (const image of images) form.append("image", new Blob([image], { type: "image/png" }), "photo.png");
+  const response = await fetch(base + url, { method, headers: { cookie }, body: form });
+  return { status: response.status, body: await response.json() };
+}
+
+const tinyPng = () => require("sharp")({ create: { width: 8, height: 8, channels: 3, background: "#c08040" } }).png().toBuffer();
+
 const customer = { name: "Test Person", email: "test@example.com", phone: "9876543210" };
 const address = { address: "1 Test Road", city: "Mysuru", state: "Karnataka", pincode: "570001" };
 
@@ -53,6 +66,7 @@ test.before(async () => {
       ...process.env,
       PORT: String(port),
       DB_FILE: path.join(directory, "test.sqlite"),
+      UPLOADS_DIR: path.join(directory, "uploads"),
       ADMIN_PASSWORD: "test-password",
       SESSION_SECRET: "test-session-secret",
       RAZORPAY_KEY_ID: "",
@@ -246,6 +260,45 @@ test("a workshop sells only the seats it has", async () => {
   assert.equal(await seatsLeft(), 3);
   const { workshopBookings } = (await call("GET", "/api/admin/orders")).body;
   assert.equal(workshopBookings.find((item) => item.order_id === first.body.orderId).status, "rejected");
+});
+
+test("admin forms save with an image, even with every session and time ticked", async () => {
+  const image = await tinyPng();
+  const serviceIds = (await call("GET", "/api/admin/services")).body.services.map((service) => service.id);
+  const slotTimes = ["07:00", "08:00", "09:00", "12:00", "14:00", "15:00", "16:00", "17:00", "19:00", "20:00"];
+  const healer = { name: "Image Healer", title: "Reiki Master", bio: "Bio.", active: "true", serviceIds, slotTimes };
+
+  const created = await upload("POST", "/api/admin/healers", healer, [image]);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.match(created.body.healer.image_path, /^\/uploads\/.+\.webp$/);
+  const edited = await upload("PUT", `/api/admin/healers/${created.body.healer.id}`, { ...healer, title: "Founder" }, [image]);
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  assert.equal(edited.body.healer.title, "Founder");
+  assert.ok(fs.existsSync(path.join(directory, "uploads", path.basename(edited.body.healer.image_path))));
+
+  const product = await upload("POST", "/api/admin/products", {
+    name: "Image Product", category: "crystals", description: "A stone.", price: "100", stock: "3", weightGrams: "200", active: "true",
+  }, [image]);
+  assert.equal(product.status, 201, JSON.stringify(product.body));
+  const service = await upload("POST", "/api/admin/services", {
+    name: "Image Session", description: "A session.", price: "100", durationMinutes: "30", days: "1", active: "true",
+  }, [image]);
+  assert.equal(service.status, 201, JSON.stringify(service.body));
+  const workshop = await upload("POST", "/api/admin/workshops", {
+    title: "Image Workshop", venue: "Mysuru", date: bookingIn(30).startsAt.slice(0, 10), time: "10:00", price: "100", seats: "5", active: "true",
+  }, [image]);
+  assert.equal(workshop.status, 201, JSON.stringify(workshop.body));
+  assert.equal((await upload("POST", "/api/admin/gallery", { caption: "Event" }, [image])).status, 201);
+
+  const twoImages = await upload("POST", "/api/admin/healers", healer, [image, image]);
+  assert.equal(twoImages.status, 400);
+  assert.equal(twoImages.body.error, "Upload one image at a time.");
+  const tooMany = await upload("POST", "/api/admin/healers", { ...healer, serviceIds: Array.from({ length: 120 }, (_, index) => index + 1) }, [image]);
+  assert.equal(tooMany.status, 400);
+  assert.match(tooMany.body.error, /too many fields/);
+
+  // Leaves the healer list as the later tests expect it.
+  assert.equal((await call("POST", `/api/admin/healers/${created.body.healer.id}/delete`)).status, 200);
 });
 
 test("deleting removes a record everywhere but keeps past orders", async () => {

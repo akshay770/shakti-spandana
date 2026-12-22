@@ -36,7 +36,8 @@ const {
 const app = express();
 const root = __dirname;
 const publicDirectory = path.join(root, "public");
-const uploadsDirectory = path.join(root, "data", "uploads");
+// Tests point this at a temporary folder so they never touch real uploads.
+const uploadsDirectory = process.env.UPLOADS_DIR ? path.resolve(process.env.UPLOADS_DIR) : path.join(root, "data", "uploads");
 const bookingHoldMinutes = 15;
 const flatShippingPaise = 9900;
 const allowedCategories = new Set(["crystals", "books", "reiki"]);
@@ -46,7 +47,8 @@ fs.mkdirSync(uploadsDirectory, { recursive: true });
 
 const imageUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1, parts: 16 },
+  // The healer form sends one part per ticked session and time, so parts leaves room for many sessions.
+  limits: { fileSize: 5 * 1024 * 1024, files: 1, parts: 100 },
   fileFilter(_req, file, callback) {
     if (!allowedImageTypes.has(file.mimetype)) {
       return callback(httpError(400, "Upload a JPG, PNG, WebP, or AVIF image."));
@@ -699,9 +701,13 @@ function handleImageUpload(req, res, next) {
   imageUpload.single("image")(req, res, (error) => {
     if (!error) return next();
     if (error instanceof multer.MulterError) {
-      const message = error.code === "LIMIT_FILE_SIZE"
-        ? "Image files must be 5 MB or smaller."
-        : "Upload one image at a time.";
+      const message = {
+        LIMIT_FILE_SIZE: "Image files must be 5 MB or smaller.",
+        LIMIT_FILE_COUNT: "Upload one image at a time.",
+        LIMIT_UNEXPECTED_FILE: "Upload one image at a time.",
+        LIMIT_PART_COUNT: "This form has too many fields to save at once. Untick some options and try again.",
+        LIMIT_FIELD_COUNT: "This form has too many fields to save at once. Untick some options and try again.",
+      }[error.code] || "The form could not be read. Please try again.";
       return next(httpError(400, message));
     }
     return next(error);
