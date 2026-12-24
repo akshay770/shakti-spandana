@@ -1602,9 +1602,9 @@ const server = app.listen(port, () => {
 checkRazorpayKeys().then((accepted) => {
   const { keyId } = razorpayKeys();
   if (accepted === true) console.log(`Razorpay accepted the keys (${keyId.startsWith("rzp_live_") ? "live" : "test"} mode).`);
-  else if (accepted === false) console.error("Razorpay rejected RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET. Book and Buy go to WhatsApp until they are fixed.");
+  else if (accepted === false) console.error("Razorpay rejected RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET. Customers cannot pay until they are fixed.");
   else if (razorpayConfigured()) console.error("Could not reach Razorpay to check the keys; online payment stays on.");
-  else console.log("Razorpay keys are not set. Book and Buy go to WhatsApp.");
+  else console.log("Razorpay keys are not set. Customers cannot pay until they are.");
 });
 
 function shutDown() {

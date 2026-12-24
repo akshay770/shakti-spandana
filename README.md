@@ -29,7 +29,7 @@ Regenerate the favicon and app icon variants, which use the logo with a transpar
 
 Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `.env` (use `rzp_test_` keys until you are ready for real payments). The keys are read only from the environment; Admin shows whether they are set and in which mode. The server creates each Razorpay order with an amount it works out itself, checks the payment signature, and confirms the payment with Razorpay before a booking or order is confirmed. If a customer pays but closes the page early, the server finds the payment by checking Razorpay every few minutes. A `payment.captured` webhook to `/api/payments/webhook` is optional (`RAZORPAY_WEBHOOK_SECRET`).
 
-The keys are checked with Razorpay when the site starts. While they are not set, or Razorpay rejects them, Book and Buy send customers to WhatsApp; nothing is booked without a verified payment. Admin → Settings shows which state the keys are in.
+The keys are checked with Razorpay when the site starts. While they are not set, or Razorpay rejects them, Book and Buy still open the booking form and bag, but the form says online payment is being set up; nothing is booked without a verified payment. Admin → Settings shows which state the keys are in.
 
 On the live server the keys go in `/opt/shakti-spandana/app.env`. After changing that file, restart the site with `cd /opt/shakti-spandana && docker compose up -d --force-recreate`.
 

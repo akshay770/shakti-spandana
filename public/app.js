@@ -326,20 +326,10 @@ function renderCart() {
 
 function renderPaymentNotes() {
   for (const form of ["checkout", "booking", "workshop"]) {
-    document.querySelector(`#${form}-payment-note`).textContent = t("onlinePaymentNote");
+    // Without Razorpay the reason shows once, when the customer tries to pay.
+    document.querySelector(`#${form}-payment-note`).textContent = catalog.onlinePaymentReady ? t("onlinePaymentNote") : "";
     document.querySelector(`#${form}-submit`).textContent = t("continueManualPayment");
   }
-}
-
-// Until online payment is set up, booking and buying go through WhatsApp: nothing is booked without a verified payment.
-function contactOnWhatsapp() {
-  const url = site.whatsappUrl();
-  if (!url) {
-    showToast(t("bookingOpensSoon"));
-    return;
-  }
-  site.track("Contact", { method: "whatsapp" });
-  window.open(url, "_blank", "noopener");
 }
 
 async function loadCatalog() {
@@ -419,10 +409,6 @@ function updateWorkshopTotal() {
 function openWorkshop(workshopId) {
   const workshop = catalog.workshops.find((item) => item.id === workshopId);
   if (!workshop || !workshop.seatsLeft) return;
-  if (!catalog.onlinePaymentReady) {
-    contactOnWhatsapp();
-    return;
-  }
   const form = document.querySelector("#workshop-form");
   document.querySelector("#workshop-id").value = String(workshop.id);
   document.querySelector("#workshop-title").textContent = workshop.title;
@@ -505,10 +491,6 @@ function updateBookingDetails(serviceId) {
 }
 
 function openBooking(serviceId) {
-  if (!catalog.onlinePaymentReady) {
-    contactOnWhatsapp();
-    return;
-  }
   if (!healers.length) {
     showToast(t("sessionCheckoutUnavailable"));
     return;
@@ -625,9 +607,10 @@ function bookingConfirmedMessage(healer, startsAt) {
   });
 }
 
+// Nothing is booked or ordered without a verified payment, so without Razorpay the form only explains why.
 function startCheckout(payload, errorElement) {
   if (!catalog.onlinePaymentReady) {
-    contactOnWhatsapp();
+    errorElement.textContent = t("paymentNotReady");
     return undefined;
   }
   return beginOnlineCheckout(payload, errorElement);
@@ -840,10 +823,6 @@ for (const grid of ["#service-grid", "#package-grid"]) {
 function addToBag(productId) {
   const product = catalog.products.find((item) => item.id === productId);
   if (!product) return;
-  if (!catalog.onlinePaymentReady) {
-    contactOnWhatsapp();
-    return;
-  }
   const nextQuantity = (cart.get(product.id) || 0) + 1;
   if (nextQuantity > product.stock || nextQuantity > 10) {
     showToast(t("availableOnly", { count: Math.min(product.stock, 10) }));
