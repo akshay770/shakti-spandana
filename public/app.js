@@ -11,11 +11,11 @@ let catalog = { products: [], services: [], onlinePaymentReady: false, shippingF
 let healers = [];
 // Set when a visitor books from a healer's profile, so booking starts with that healer.
 let preferredHealerId = 0;
-let activeManualOrder = null;
 let lastOnlineOrderId = "";
-let manualPaymentPoll;
 let toastTimer;
 let slotRequest = 0;
+let addonSlotRequest = 0;
+const site = window.shaktiSite;
 
 function t(key, values = {}) {
   const message = translations[language].ui[key] || translations.en.ui[key] || key;
@@ -70,8 +70,7 @@ function categoryLabel(category) {
 }
 
 function localizedCatalogText(item, type, field) {
-  const translatedItem = translations[language][type][item.name];
-  return translatedItem ? translatedItem[field] : item[field];
+  return translations[language][type][item.name]?.[field] || item[field];
 }
 
 // "30 minutes", or for a package "21 days · 30 minutes daily".
@@ -119,6 +118,7 @@ function serviceCard(service, index) {
       </figure>
       <div class="service-body">
         <p>${escapeHtml(description)}</p>
+        <p class="service-online">${escapeHtml(t("sessionOnline"))}</p>
         <div class="service-meta">
           <span>${escapeHtml(serviceLength(service))}</span>
           <strong>${currency.format(service.pricePaise / 100)}</strong>
@@ -158,6 +158,11 @@ function renderProducts() {
           <span class="product-category">${escapeHtml(category)}</span>
           <h3>${escapeHtml(name)}</h3>
           <p>${escapeHtml(description)}</p>
+          <ul class="product-facts">
+            ${product.size ? `<li>${escapeHtml(t("productSize", { size: product.size }))}</li>` : ""}
+            <li>${escapeHtml(t("productShipping", { fee: currency.format(catalog.shippingFeePaise / 100) }))}</li>
+            <li>${escapeHtml(t("productDelivery"))}</li>
+          </ul>
           <div class="product-buy">
             <strong>${currency.format(product.pricePaise / 100)}</strong>
             <button class="button button-primary buy-button" type="button" data-buy="${product.id}" ${product.stock < 1 ? "disabled" : ""}>
@@ -320,13 +325,21 @@ function renderCart() {
 }
 
 function renderPaymentNotes() {
-  const online = catalog.onlinePaymentReady;
-  document.querySelector("#checkout-payment-note").textContent = t(online ? "onlinePaymentNote" : "orderRequestNote");
-  document.querySelector("#checkout-submit").textContent = t(online ? "continueManualPayment" : "placeOrderRequest");
-  document.querySelector("#booking-payment-note").textContent = t(online ? "onlinePaymentNote" : "bookingRequestNote");
-  document.querySelector("#booking-submit").textContent = t(online ? "continueManualPayment" : "submitBookingRequest");
-  document.querySelector("#workshop-payment-note").textContent = t(online ? "onlinePaymentNote" : "bookingRequestNote");
-  document.querySelector("#workshop-submit").textContent = t(online ? "continueManualPayment" : "submitBookingRequest");
+  for (const form of ["checkout", "booking", "workshop"]) {
+    document.querySelector(`#${form}-payment-note`).textContent = t("onlinePaymentNote");
+    document.querySelector(`#${form}-submit`).textContent = t("continueManualPayment");
+  }
+}
+
+// Until online payment is set up, booking and buying go through WhatsApp: nothing is booked without a verified payment.
+function contactOnWhatsapp() {
+  const url = site.whatsappUrl();
+  if (!url) {
+    showToast(t("bookingOpensSoon"));
+    return;
+  }
+  site.track("Contact", { method: "whatsapp" });
+  window.open(url, "_blank", "noopener");
 }
 
 async function loadCatalog() {
@@ -406,6 +419,10 @@ function updateWorkshopTotal() {
 function openWorkshop(workshopId) {
   const workshop = catalog.workshops.find((item) => item.id === workshopId);
   if (!workshop || !workshop.seatsLeft) return;
+  if (!catalog.onlinePaymentReady) {
+    contactOnWhatsapp();
+    return;
+  }
   const form = document.querySelector("#workshop-form");
   document.querySelector("#workshop-id").value = String(workshop.id);
   document.querySelector("#workshop-title").textContent = workshop.title;
@@ -488,6 +505,10 @@ function updateBookingDetails(serviceId) {
 }
 
 function openBooking(serviceId) {
+  if (!catalog.onlinePaymentReady) {
+    contactOnWhatsapp();
+    return;
+  }
   if (!healers.length) {
     showToast(t("sessionCheckoutUnavailable"));
     return;
@@ -495,6 +516,7 @@ function openBooking(serviceId) {
   const service = catalog.services.find((item) => item.id === serviceId);
   if (!service) return;
   document.querySelector("#booking-service-id").value = String(service.id);
+  document.querySelector("#addon-check").checked = false;
   renderBookingHealers();
   updateBookingDetails(service.id);
   document.querySelector("#booking-form button[type=submit]").disabled = false;
@@ -502,35 +524,93 @@ function openBooking(serviceId) {
   document.querySelector("#booking-dialog").showModal();
   renderBookingDates();
   loadSlots();
+  renderAddon();
 }
 
-async function beginManualCheckout(payload, errorElement) {
-  const submitButton = errorElement.closest("form").querySelector('button[type="submit"]');
-  errorElement.textContent = "";
-  submitButton.disabled = true;
+// The package a session offers as an add-on, if it is still listed.
+function addonService() {
+  const service = currentService();
+  return service?.addonServiceId
+    ? catalog.services.find((item) => item.id === service.addonServiceId && item.days > 1) || null
+    : null;
+}
+
+function nextDay(date) {
+  const day = new Date(`${date}T12:00:00`);
+  day.setDate(day.getDate() + 1);
+  return localDate(day);
+}
+
+function updateBookingTotal() {
+  const service = currentService();
+  if (!service) return;
+  const addon = addonService();
+  const withAddon = addon && document.querySelector("#addon-check").checked;
+  document.querySelector("#booking-total").textContent =
+    currency.format((service.pricePaise + (withAddon ? addon.pricePaise : 0)) / 100);
+}
+
+function renderAddon() {
+  const addon = addonService();
+  const box = document.querySelector("#booking-addon");
+  const check = document.querySelector("#addon-check");
+  box.hidden = !addon;
+  if (!addon) {
+    check.checked = false;
+    updateBookingTotal();
+    return;
+  }
+  const healer = healers.find((item) => item.id === Number(bookingChoice("healerId")));
+  const offered = Boolean(healer && healerOffers(healer, addon.id));
+  check.disabled = !offered;
+  if (!offered) check.checked = false;
+  document.querySelector("#addon-label").textContent = offered
+    ? t("addonOffer", {
+      name: localizedCatalogText(addon, "services", "name"),
+      minutes: addon.durationMinutes,
+      price: currency.format(addon.pricePaise / 100),
+    })
+    : t("addonHealerUnavailable", { name: localizedCatalogText(addon, "services", "name") });
+  document.querySelector("#addon-times-group").hidden = !check.checked;
+  if (check.checked) loadAddonSlots();
+  updateBookingTotal();
+}
+
+// The package starts the day after the session, at one of the package times, with the same healer.
+async function loadAddonSlots() {
+  const addon = addonService();
+  const date = bookingChoice("date");
+  const healerId = bookingChoice("healerId");
+  const container = document.querySelector("#addon-times");
+  const request = (addonSlotRequest += 1);
+  const note = (message) => {
+    container.innerHTML = `<p class="form-note">${escapeHtml(message)}</p>`;
+  };
+  if (!addon || !date || !healerId) return;
+  const start = nextDay(date);
+  document.querySelector("#addon-times-legend").textContent = t("addonTimeLabel", {
+    days: addon.days,
+    date: new Intl.DateTimeFormat(language === "kn" ? "kn-IN" : "en-IN", { day: "numeric", month: "long" })
+      .format(new Date(`${start}T12:00:00`)),
+  });
+  note(t("availabilityChecking"));
   try {
-    const response = await fetch("/api/manual-checkout", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const order = await response.json();
-    if (!response.ok) throw new Error(order.error || t("manualCheckoutError"));
-    activeManualOrder = { id: order.orderId };
-    if (payload.items) {
-      cart.clear();
-      loadCatalog();
+    const response = await fetch(`/api/availability?date=${encodeURIComponent(start)}&serviceId=${addon.id}&healerId=${encodeURIComponent(healerId)}`);
+    const result = await response.json();
+    if (request !== addonSlotRequest) return;
+    if (!response.ok) throw new Error(result.error || t("timesError"));
+    if (!result.slots.length) {
+      note(t("noTimesAvailable"));
+      return;
     }
-    errorElement.closest("dialog").close();
-    showPaymentResult(
-      t(payload.booking || payload.workshop ? "bookingRequestEyebrow" : "orderRequestEyebrow"),
-      t("bookingRequestTitle"),
-      t(payload.booking ? "bookingRequestSubmitted" : payload.workshop ? "workshopRequestSubmitted" : "orderRequestSubmitted"),
-    );
-    scheduleManualPaymentCheck();
+    container.innerHTML = result.slots.map((slot) => `
+      <label class="choice">
+        <input type="radio" name="addonTime" value="${escapeHtml(slot)}" required>
+        <span><strong>${escapeHtml(formatSlot(slot))}</strong></span>
+      </label>
+    `).join("");
   } catch (error) {
-    errorElement.textContent = error.message || t("manualCheckoutError");
-    submitButton.disabled = false;
+    if (request === addonSlotRequest) note(error.message);
   }
 }
 
@@ -546,9 +626,11 @@ function bookingConfirmedMessage(healer, startsAt) {
 }
 
 function startCheckout(payload, errorElement) {
-  return catalog.onlinePaymentReady
-    ? beginOnlineCheckout(payload, errorElement)
-    : beginManualCheckout(payload, errorElement);
+  if (!catalog.onlinePaymentReady) {
+    contactOnWhatsapp();
+    return undefined;
+  }
+  return beginOnlineCheckout(payload, errorElement);
 }
 
 function loadRazorpay() {
@@ -604,6 +686,11 @@ async function beginOnlineCheckout(payload, errorElement) {
         },
       },
     });
+    site.track("InitiateCheckout", {
+      value: order.amount / 100,
+      currency: order.currency,
+      content_category: payload.booking ? "reiki_session" : payload.workshop ? "workshop" : "shop",
+    });
     // An open <dialog> sits above everything, including Razorpay's window.
     dialog.close();
     payment.open();
@@ -612,6 +699,15 @@ async function beginOnlineCheckout(payload, errorElement) {
     submitButton.disabled = false;
     if (!dialog.open) dialog.showModal();
   }
+}
+
+// Sent only after the server has verified the payment with Razorpay, with the amount the server charged.
+function trackPurchase(result) {
+  if (!result.paid || !result.amountPaise) return;
+  const key = `purchase-tracked:${result.orderId}`;
+  if (sessionStorage.getItem(key)) return;
+  sessionStorage.setItem(key, "1");
+  site.track("Purchase", { value: result.amountPaise / 100, currency: "INR" }, result.orderId);
 }
 
 function showPaymentResult(eyebrow, title, message) {
@@ -638,6 +734,7 @@ async function finishOnlinePayment(payment, payload) {
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error);
+    trackPurchase(result);
     if (result.status === "paid_review") status.textContent = t("paymentReview");
     else if (payload.booking) {
       const healer = healers.find((item) => item.id === payload.booking.healerId);
@@ -648,49 +745,6 @@ async function finishOnlinePayment(payment, payload) {
     await loadCatalog();
   } catch {
     status.textContent = t("paymentNeedsHelp", { id: payment.razorpay_payment_id });
-  }
-}
-
-function scheduleManualPaymentCheck() {
-  clearTimeout(manualPaymentPoll);
-  manualPaymentPoll = setTimeout(checkManualPaymentStatus, 7000);
-}
-
-async function checkManualPaymentStatus() {
-  if (!activeManualOrder) return;
-  const statusElement = document.querySelector("#manual-payment-status");
-  try {
-    const response = await fetch(`/api/manual-payments/${encodeURIComponent(activeManualOrder.id)}`);
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || t("paymentStatusRetry"));
-    if (result.status === "pending_review") {
-      statusElement.textContent = t(result.booking ? "bookingRequestSubmitted" : result.workshop ? "workshopRequestSubmitted" : "orderRequestSubmitted");
-      scheduleManualPaymentCheck();
-      return;
-    }
-    if (result.status === "paid") {
-      activeManualOrder = null;
-      const booking = result.booking;
-      const message = booking
-        ? bookingConfirmedMessage(booking.healer_name, booking.starts_at)
-        : result.workshop ? t("workshopConfirmed") : t("paymentOrderConfirmed");
-      statusElement.textContent = message;
-      showToast(message);
-      cart.clear();
-      renderProducts();
-      renderCart();
-      await loadCatalog();
-      return;
-    }
-    if (result.status === "rejected") {
-      activeManualOrder = null;
-      statusElement.textContent = t("paymentRejected");
-      return;
-    }
-    throw new Error(t("paymentStatusRetry"));
-  } catch (error) {
-    statusElement.textContent = error.message || t("paymentStatusRetry");
-    scheduleManualPaymentCheck();
   }
 }
 
@@ -712,7 +766,10 @@ document.querySelector("#language-toggle").addEventListener("click", () => {
 
   const serviceId = Number(document.querySelector("#booking-service-id").value);
   if (serviceId) updateBookingDetails(serviceId);
-  if (document.querySelector("#booking-dialog").open) loadSlots();
+  if (document.querySelector("#booking-dialog").open) {
+    loadSlots();
+    renderAddon();
+  }
 });
 
 document.querySelector(".menu-toggle").addEventListener("click", (event) => {
@@ -783,6 +840,10 @@ for (const grid of ["#service-grid", "#package-grid"]) {
 function addToBag(productId) {
   const product = catalog.products.find((item) => item.id === productId);
   if (!product) return;
+  if (!catalog.onlinePaymentReady) {
+    contactOnWhatsapp();
+    return;
+  }
   const nextQuantity = (cart.get(product.id) || 0) + 1;
   if (nextQuantity > product.stock || nextQuantity > 10) {
     showToast(t("availableOnly", { count: Math.min(product.stock, 10) }));
@@ -825,7 +886,11 @@ document.querySelectorAll("[data-close]").forEach((button) => {
 });
 
 document.querySelector("#booking-form").addEventListener("change", (event) => {
-  if (event.target.name === "date" || event.target.name === "healerId") loadSlots();
+  if (event.target.name === "date" || event.target.name === "healerId") {
+    loadSlots();
+    renderAddon();
+  }
+  if (event.target.name === "addon") renderAddon();
 });
 
 document.querySelector("#booking-form").addEventListener("submit", (event) => {
@@ -840,6 +905,13 @@ document.querySelector("#booking-form").addEventListener("submit", (event) => {
     healerId: Number(form.get("healerId")),
     startsAt: `${form.get("date")}T${form.get("time")}`,
   };
+  if (addonService() && form.get("addon")) {
+    if (!form.get("addonTime")) {
+      event.currentTarget.querySelector(".form-error").textContent = t("addonChooseTime");
+      return;
+    }
+    booking.addon = { time: form.get("addonTime") };
+  }
   startCheckout(
     {
       customer: { name: form.get("name"), email: form.get("email"), phone: form.get("phone") },

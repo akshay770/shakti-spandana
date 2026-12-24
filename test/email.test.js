@@ -50,3 +50,22 @@ test("creates confirmation and manual-review email content", () => {
   assert.match(review.subject, /update/);
   assert.match(review.text, /needs manual confirmation/);
 });
+
+test("lists an add-on package in the confirmation", () => {
+  const text = bookingEmailContent({
+    customer_name: "Shree",
+    service_name: "Reiki & Chakra Balance",
+    starts_at: "2027-01-15T12:00",
+    duration_minutes: 75,
+    days: 1,
+    addon_service_name: "7 Days Reiki Healing Package",
+    addon_starts_at: "2027-01-16T07:00",
+    addon_days: 7,
+    addon_duration_minutes: 30,
+    order_id: "booking-reference",
+    status: "confirmed",
+  }).text;
+  assert.match(text, /Add-on: 7 Days Reiki Healing Package/);
+  assert.match(text, /16 January 2027/);
+  assert.match(text, /for 7 days/);
+});

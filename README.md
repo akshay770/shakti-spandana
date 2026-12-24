@@ -27,15 +27,21 @@ Regenerate the favicon and app icon variants, which use the logo with a transpar
 
 ## Payments
 
-## Online payment and order requests
+Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `.env` (use `rzp_test_` keys until you are ready for real payments). The keys are read only from the environment; Admin shows whether they are set and in which mode. The server creates each Razorpay order with an amount it works out itself, checks the payment signature, and confirms the payment with Razorpay before a booking or order is confirmed. If a customer pays but closes the page early, the server finds the payment by checking Razorpay every few minutes. A `payment.captured` webhook to `/api/payments/webhook` is optional (`RAZORPAY_WEBHOOK_SECRET`).
 
-In **Admin → Settings**, enter the Razorpay Key ID and Key Secret. The keys are checked with Razorpay before they are saved, and customers then pay online for sessions and products. If a customer pays but closes the page early, the server finds the payment by checking Razorpay every few minutes. A `payment.captured` webhook to `/api/payments/webhook` is optional (`RAZORPAY_WEBHOOK_SECRET` in `.env`). Keys saved in Admin take priority over `RAZORPAY_*` in `.env`, and they are stored in the SQLite database, so protect its backups.
-
-## Orders without Razorpay
+While the keys are not set, Book and Buy send customers to WhatsApp; nothing is booked without a verified payment.
 
 Shipping is a fixed ₹99 per product order (`flatShippingPaise` in `server.js`).
 
-While Razorpay is not connected, customers send order and booking requests. A request keeps its stock or time slot until you decide. Contact the customer, collect the payment, then choose **Payment received** in **Admin → Orders** or **Bookings**, or **Reject** to release it.
+A session can offer a package as an add-on (**Admin → Reiki sessions → Add-on package**). The package starts the day after the session, with the same healer, at a package time the customer chooses, and is paid together with the session.
+
+## WhatsApp and Meta Pixel
+
+Set `WHATSAPP_NUMBER` (digits with country code, for example `919876543210`) to show the floating WhatsApp button, which opens a chat with the message "REIKI". Set `META_PIXEL_ID` to load the Meta Pixel on every page. It sends PageView, Contact (a WhatsApp tap), InitiateCheckout (the payment window opens) and Purchase (only after the server has verified the payment, with the amount in INR).
+
+## Policy pages
+
+`/privacy`, `/terms`, `/refund`, `/shipping`, `/contact` and `/disclaimer` are in `public/pages/`, in English and Kannada, linked from the footer.
 
 ## Delhivery
 

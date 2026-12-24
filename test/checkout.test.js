@@ -59,67 +59,91 @@ async function pay(order, paymentId) {
   });
 }
 
-test.before(async () => {
-  server = spawn(process.execPath, ["-r", path.join(__dirname, "helpers", "fake-razorpay.js"), "-r", path.join(__dirname, "helpers", "fake-delhivery.js"), "server.js"], {
+async function startServer(serverPort, name, env) {
+  const child = spawn(process.execPath, ["-r", path.join(__dirname, "helpers", "fake-razorpay.js"), "-r", path.join(__dirname, "helpers", "fake-delhivery.js"), "server.js"], {
     cwd: path.join(__dirname, ".."),
     env: {
       ...process.env,
-      PORT: String(port),
-      DB_FILE: path.join(directory, "test.sqlite"),
+      PORT: String(serverPort),
+      DB_FILE: path.join(directory, `${name}.sqlite`),
       UPLOADS_DIR: path.join(directory, "uploads"),
       ADMIN_PASSWORD: "test-password",
       SESSION_SECRET: "test-session-secret",
-      RAZORPAY_KEY_ID: "",
-      RAZORPAY_KEY_SECRET: "",
+      RAZORPAY_KEY_ID: "rzp_test_abcdef123",
+      RAZORPAY_KEY_SECRET: keySecret,
       SMTP_HOST: "",
       PAYMENT_RECHECK_SECONDS: "1",
       DELHIVERY_API_TOKEN: "",
+      WHATSAPP_NUMBER: "91 98765 43210",
+      META_PIXEL_ID: "1234567890",
+      ...env,
     },
     stdio: "ignore",
   });
   for (let attempt = 0; attempt < 60; attempt += 1) {
     try {
-      if ((await fetch(`${base}/api/health`)).ok) return;
+      if ((await fetch(`http://127.0.0.1:${serverPort}/api/health`)).ok) return child;
     } catch {
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
   }
+  child.kill();
   throw new Error("The test server did not start.");
+}
+
+async function stopServer(child) {
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  child.kill();
+  await exited;
+}
+
+test.before(async () => {
+  server = await startServer(port, "test");
+  assert.equal((await call("POST", "/api/admin/login", { password: "test-password" })).status, 200);
 });
 
 test.after(async () => {
-  const exited = new Promise((resolve) => server.once("exit", resolve));
-  server.kill();
-  await exited;
+  await stopServer(server);
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
-test("takes product order requests before any payment method is set up", async () => {
-  const before = (await call("GET", "/api/catalog")).body;
-  assert.equal(before.onlinePaymentReady, false);
-  assert.equal(before.shippingFeePaise, 9900);
-
-  const request = await call("POST", "/api/manual-checkout", { customer, address, items: [{ productId: 1, quantity: 2 }] });
-  assert.equal(request.status, 201);
-  assert.equal(request.body.amountPaise, 2 * before.products[0].pricePaise + 9900);
-
-  assert.equal((await call("POST", "/api/admin/login", { password: "test-password" })).status, 200);
-  const approval = await call("POST", `/api/admin/orders/${request.body.orderId}/payment/approve`);
-  assert.equal(approval.status, 200);
-  const after = (await call("GET", "/api/catalog")).body;
-  assert.equal(after.products[0].stock, before.products[0].stock - 2);
+test("nothing can be booked or bought without Razorpay keys in the environment", async () => {
+  const otherPort = port + 4000;
+  const other = await startServer(otherPort, "no-keys", { RAZORPAY_KEY_ID: "", RAZORPAY_KEY_SECRET: "" });
+  try {
+    const get = async (url) => (await fetch(`http://127.0.0.1:${otherPort}${url}`)).json();
+    const post = async (url, body) => fetch(`http://127.0.0.1:${otherPort}${url}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    assert.equal((await get("/api/catalog")).onlinePaymentReady, false);
+    assert.equal((await post("/api/checkout", { customer, booking: bookingIn(3) })).status, 503);
+    assert.equal((await post("/api/manual-checkout", { customer, booking: bookingIn(3) })).status, 404, "unpaid requests are gone");
+  } finally {
+    await stopServer(other);
+  }
 });
 
-test("checks Razorpay keys before saving and never returns the secret", async () => {
-  assert.equal((await call("PUT", "/api/admin/razorpay", { keyId: "nonsense", keySecret })).status, 400);
-  assert.equal((await call("PUT", "/api/admin/razorpay", { keyId: "rzp_test_abcdef123", keySecret: "wrong" })).status, 400);
-  assert.equal((await call("GET", "/api/catalog")).body.onlinePaymentReady, false);
+test("Razorpay keys come only from the environment and the secret is never returned", async () => {
+  const catalog = (await call("GET", "/api/catalog")).body;
+  assert.equal(catalog.onlinePaymentReady, true);
+  assert.equal(catalog.shippingFeePaise, 9900);
+  assert.equal((await call("PUT", "/api/admin/razorpay", { keyId: "rzp_live_abcdef123", keySecret })).status, 404);
+  const settings = (await call("GET", "/api/admin/settings")).body;
+  assert.equal(settings.razorpay.testMode, true);
+  assert.ok(!JSON.stringify(settings).includes(keySecret));
+});
 
-  const saved = await call("PUT", "/api/admin/razorpay", { keyId: "rzp_test_abcdef123", keySecret });
-  assert.equal(saved.status, 200);
-  assert.equal(saved.body.razorpay.testMode, true);
-  assert.equal((await call("GET", "/api/catalog")).body.onlinePaymentReady, true);
-  assert.ok(!JSON.stringify((await call("GET", "/api/admin/settings")).body).includes(keySecret));
+test("serves the WhatsApp number and Pixel ID, allows the Pixel and keeps admin out of search", async () => {
+  const config = await (await fetch(`${base}/site-config.js`)).text();
+  assert.match(config, /"whatsappNumber":"919876543210"/);
+  assert.match(config, /"pixelId":"1234567890"/);
+  const home = await fetch(`${base}/`);
+  assert.match(home.headers.get("content-security-policy"), /script-src[^;]*https:\/\/connect\.facebook\.net/);
+  assert.doesNotMatch(await home.text(), /href="\/admin"/, "no admin link on the public page");
+  for (const page of ["privacy", "terms", "refund", "shipping", "contact", "disclaimer"]) {
+    assert.equal((await fetch(`${base}/${page}`)).status, 200, page);
+  }
+  assert.match((await fetch(`${base}/admin`)).headers.get("x-robots-tag"), /noindex/);
 });
 
 test("an online booking keeps its healer and survives closing the payment window", async () => {
@@ -229,7 +253,7 @@ test("a package holds its time with that healer on every one of its days", async
   const times = async (date) => (await call("GET", `/api/availability?date=${date}&serviceId=${serviceId}&healerId=1`)).body.slots;
 
   assert.deepEqual(await times(start), ["07:00", "08:00", "09:00", "19:00", "20:00"]);
-  const book = (date, time) => call("POST", "/api/manual-checkout", {
+  const book = (date, time) => call("POST", "/api/checkout", {
     customer, booking: { serviceId, healerId: 1, startsAt: `${date}T${time}` },
   });
   assert.equal((await book(start, "12:00")).status, 409, "a package cannot use a single-session time");
@@ -247,19 +271,64 @@ test("a workshop sells only the seats it has", async () => {
   assert.equal(created.status, 201);
   const workshopId = created.body.workshop.id;
   const seatsLeft = async () => (await call("GET", "/api/catalog")).body.workshops.find((item) => item.id === workshopId).seatsLeft;
-  const book = (seats) => call("POST", "/api/manual-checkout", { customer, workshop: { workshopId, seats } });
+  const book = (seats) => call("POST", "/api/checkout", { customer, workshop: { workshopId, seats } });
 
   const first = await book(2);
   assert.equal(first.status, 201);
-  assert.equal(first.body.amountPaise, 300000);
+  assert.equal(first.body.amount, 300000);
   assert.equal(await seatsLeft(), 1);
   assert.equal((await book(2)).status, 409);
-  assert.equal((await call("POST", "/api/manual-checkout", { customer, workshop: { workshopId, seats: 1 }, booking: bookingIn(15) })).status, 400);
+  assert.equal((await call("POST", "/api/checkout", { customer, workshop: { workshopId, seats: 1 }, booking: bookingIn(15) })).status, 400);
 
-  assert.equal((await call("POST", `/api/admin/orders/${first.body.orderId}/payment/reject`)).status, 200);
-  assert.equal(await seatsLeft(), 3);
+  assert.equal((await pay(first.body, "pay_workshop")).body.status, "paid");
   const { workshopBookings } = (await call("GET", "/api/admin/orders")).body;
-  assert.equal(workshopBookings.find((item) => item.order_id === first.body.orderId).status, "rejected");
+  assert.equal(workshopBookings.find((item) => item.order_id === first.body.internalOrderId).status, "confirmed");
+});
+
+test("a session's add-on package is priced by the server and holds its own times", async () => {
+  const pkg = await call("POST", "/api/admin/services", {
+    name: "7 Days Reiki Healing Package", description: "Daily distance Reiki.", price: "5000", durationMinutes: "30", days: "7", active: "true",
+  });
+  assert.equal(pkg.status, 201);
+  const session = (await call("GET", "/api/admin/services")).body.services.find((item) => item.name === "Reiki & Chakra Balance");
+  assert.equal(session.price_paise, 199900);
+  const sessionFields = { name: session.name, description: session.description, price: "1999", durationMinutes: "75", days: "1", active: "true" };
+  assert.equal((await call("PUT", `/api/admin/services/${session.id}`, { ...sessionFields, addonServiceId: session.id })).status, 400, "only a package can be an add-on");
+  assert.equal((await call("PUT", `/api/admin/services/${session.id}`, { ...sessionFields, addonServiceId: pkg.body.service.id })).status, 200);
+  const listed = (await call("GET", "/api/catalog")).body.services.find((item) => item.id === session.id);
+  assert.equal(listed.addonServiceId, pkg.body.service.id);
+
+  const booking = { ...bookingIn(47), serviceId: session.id };
+  const packageStart = (() => {
+    const day = new Date(`${booking.startsAt.slice(0, 10)}T12:00:00`);
+    day.setDate(day.getDate() + 1);
+    return [day.getFullYear(), String(day.getMonth() + 1).padStart(2, "0"), String(day.getDate()).padStart(2, "0")].join("-");
+  })();
+  assert.equal((await call("POST", "/api/checkout", { customer, booking: { ...booking, addon: { time: "12:00" } } })).status, 400, "a package runs only at package times");
+  assert.equal((await call("POST", "/api/checkout", { customer, booking: { ...bookingIn(48), serviceId: 3, addon: { time: "07:00" } } })).status, 400, "a session without an add-on refuses one");
+
+  const order = await call("POST", "/api/checkout", { customer, booking: { ...booking, addon: { time: "07:00" }, price: 1 } });
+  assert.equal(order.status, 201);
+  assert.equal(order.body.amount, 199900 + 500000, "the server adds both prices and ignores any price sent");
+  const slots = async (date) => (await call("GET", `/api/availability?date=${date}&serviceId=${pkg.body.service.id}&healerId=1`)).body.slots;
+  assert.ok(!(await slots(packageStart)).includes("07:00"), "the package time is held while the customer pays");
+
+  const paid = await pay(order.body, "pay_addon");
+  assert.equal(paid.body.bookingStatus, "confirmed");
+  assert.equal(paid.body.amountPaise, 699900);
+  const saved = (await call("GET", "/api/admin/orders")).body.bookings.find((item) => item.order_id === order.body.internalOrderId);
+  assert.equal(saved.addon_starts_at, `${packageStart}T07:00`);
+  assert.equal(saved.addon_days, 7);
+  assert.equal(saved.addon_price_paise, 500000);
+});
+
+test("a product shows its size", async () => {
+  const product = await call("POST", "/api/admin/products", {
+    name: "Rose Quartz Bracelet", category: "crystals", description: "8 mm beads.", price: "600", stock: "5", weightGrams: "50", size: "Fits wrists up to 17 cm", active: "true",
+  });
+  assert.equal(product.status, 201);
+  const listed = (await call("GET", "/api/catalog")).body.products.find((item) => item.id === product.body.product.id);
+  assert.equal(listed.size, "Fits wrists up to 17 cm");
 });
 
 test("admin forms save with an image, even with every session and time ticked", async () => {

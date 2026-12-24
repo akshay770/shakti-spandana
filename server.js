@@ -15,9 +15,8 @@ const multer = require("multer");
 const sharp = require("sharp");
 const { sendBookingEmail, sendWorkshopEmail } = require("./lib/email");
 const db = require("./lib/store");
-const { ALL_TIMES, addDays, availableSlots } = require("./lib/booking-schedule");
+const { ALL_TIMES, PACKAGE_TIMES, addDays, availableSlots } = require("./lib/booking-schedule");
 const {
-  checkRazorpayKeys,
   createDelhiveryShipment,
   createRazorpayOrder,
   confirmRazorpayPayment,
@@ -30,7 +29,6 @@ const {
   razorpayConfigured,
   razorpayKeys,
   setDelhivery,
-  setRazorpayKeys,
 } = require("./lib/providers");
 
 const app = express();
@@ -64,14 +62,15 @@ app.use(
       directives: {
         defaultSrc: ["'self'"],
         baseUri: ["'self'"],
-        connectSrc: ["'self'", "https://*.razorpay.com"],
+        // Meta Pixel loads from connect.facebook.net and reports to www.facebook.com.
+        connectSrc: ["'self'", "https://*.razorpay.com", "https://www.facebook.com", "https://connect.facebook.net"],
         fontSrc: ["'self'"],
         formAction: ["'self'", "https://api.razorpay.com"],
         frameAncestors: ["'none'"],
         frameSrc: ["https://api.razorpay.com", "https://*.razorpay.com"],
-        imgSrc: ["'self'", "data:", "blob:"],
+        imgSrc: ["'self'", "data:", "blob:", "https://www.facebook.com"],
         objectSrc: ["'none'"],
-        scriptSrc: ["'self'", "https://checkout.razorpay.com"],
+        scriptSrc: ["'self'", "https://checkout.razorpay.com", "https://connect.facebook.net"],
         // Razorpay Checkout injects inline styles into its payment frame.
         styleSrc: ["'self'", "'unsafe-inline'"],
         styleSrcAttr: ["'unsafe-inline'"],
@@ -289,7 +288,7 @@ function parseBooking(input) {
   if (!ALL_TIMES.includes(time)) throw httpError(400, "Choose one of the listed session times.");
 
   const service = db.prepare(`
-    SELECT id, name, duration_minutes, price_paise, days
+    SELECT id, name, duration_minutes, price_paise, days, addon_service_id
     FROM services WHERE id = ? AND active = 1
   `).get(serviceId);
   if (!service) throw httpError(400, "This Reiki session is no longer available.");
@@ -315,23 +314,56 @@ function parseManualBooking(input) {
   const healer = db.prepare("SELECT id, name, service_ids, slot_times FROM healers WHERE id = ? AND active = 1").get(healerId);
   if (!healer) throw httpError(400, "Choose an available healer.");
   if (!healerOffers(healer, booking.id)) throw httpError(400, "This healer does not offer this session. Choose another healer.");
-  return { ...booking, healerId, healerName: healer.name, healerTimes: healerTimes(healer) };
+  return {
+    ...booking,
+    healerId,
+    healerName: healer.name,
+    healerTimes: healerTimes(healer),
+    addon: parseAddon(booking, input.addon, healer),
+  };
+}
+
+// The session's add-on package, if the customer ticked it: it starts the day after the session, with the same healer.
+function parseAddon(booking, input, healer) {
+  if (!input) return null;
+  const time = requireText(input.time, "Package time", 5);
+  if (!PACKAGE_TIMES.includes(time)) throw httpError(400, "Choose one of the listed package times.");
+  const addon = booking.addon_service_id && db.prepare(`
+    SELECT id, name, duration_minutes, price_paise, days
+    FROM services WHERE id = ? AND active = 1 AND days > 1
+  `).get(booking.addon_service_id);
+  if (!addon) throw httpError(400, "This add-on package is no longer available.");
+  if (!healerOffers(healer, addon.id)) {
+    throw httpError(400, "This healer does not offer the add-on package. Choose another healer.");
+  }
+  const date = addDays(booking.date, 1);
+  return { ...addon, date, startsAt: `${date}T${time}` };
+}
+
+function bookingPricePaise(booking) {
+  return booking ? booking.price_paise + (booking.addon ? booking.addon.price_paise : 0) : 0;
 }
 
 // A package booking takes its time on every one of its days, so it is returned as if it started on this date.
 function activeHealerBookingsOn(date) {
   const cutoff = new Date(Date.now() - bookingHoldMinutes * 60 * 1000).toISOString();
+  const held = "(b.status IN ('confirmed', 'review') OR (b.status = 'pending' AND o.created_at >= ?))";
   return db.prepare(`
     SELECT b.order_id, b.healer_id, b.starts_at, b.duration_minutes
     FROM bookings b
     JOIN orders o ON o.id = b.order_id
     WHERE substr(b.starts_at, 1, 10) <= ?
       AND date(substr(b.starts_at, 1, 10), '+' || (b.days - 1) || ' days') >= ?
-      AND (
-        b.status IN ('confirmed', 'review')
-        OR (b.status = 'pending' AND o.created_at >= ?)
-      )
-  `).all(date, date, cutoff).map((booking) => ({ ...booking, starts_at: `${date}${booking.starts_at.slice(10)}` }));
+      AND ${held}
+    UNION ALL
+    SELECT b.order_id, b.healer_id, b.addon_starts_at, b.addon_duration_minutes
+    FROM bookings b
+    JOIN orders o ON o.id = b.order_id
+    WHERE b.addon_starts_at IS NOT NULL
+      AND substr(b.addon_starts_at, 1, 10) <= ?
+      AND date(substr(b.addon_starts_at, 1, 10), '+' || (b.addon_days - 1) || ' days') >= ?
+      AND ${held}
+  `).all(date, date, cutoff, date, date, cutoff).map((booking) => ({ ...booking, starts_at: `${date}${booking.starts_at.slice(10)}` }));
 }
 
 // The times still open on the start date, and for a package on each of its days.
@@ -364,6 +396,33 @@ function ensureManualBookingAvailable(booking, excludeOrderId) {
   }).includes(booking.startsAt.slice(11))) {
     throw httpError(409, "That healer is no longer available at this time. Choose another healer or date.");
   }
+  const { addon } = booking;
+  if (addon && !openTimes({
+    date: addon.date,
+    days: addon.days,
+    durationMinutes: addon.duration_minutes,
+    healerId: booking.healerId,
+    healerTimes: booking.healerTimes,
+    excludeOrderId,
+  }).includes(addon.startsAt.slice(11))) {
+    throw httpError(409, "That healer is no longer available at this package time. Choose another time.");
+  }
+}
+
+// Checked again once a payment arrives, in case the time was taken while the customer paid.
+function paidBookingAvailable(booking, orderId) {
+  const healer = db.prepare("SELECT slot_times FROM healers WHERE id = ?").get(booking.healer_id);
+  const isOpen = (startsAt, days, durationMinutes) => openTimes({
+    date: startsAt.slice(0, 10),
+    days,
+    durationMinutes,
+    healerId: booking.healer_id,
+    healerTimes: healer ? healerTimes(healer) : [],
+    excludeOrderId: orderId,
+    now: 0,
+  }).includes(startsAt.slice(11));
+  return isOpen(booking.starts_at, booking.days, booking.duration_minutes) &&
+    (!booking.addon_starts_at || isOpen(booking.addon_starts_at, booking.addon_days, booking.addon_duration_minutes));
 }
 
 function savedSetting(key) {
@@ -393,7 +452,8 @@ function razorpayStatus() {
   };
 }
 
-setRazorpayKeys(savedSetting("razorpay_key_id"), savedSetting("razorpay_key_secret"));
+// Keys used to be saved from Admin; they now come only from the environment, so old copies are removed.
+db.prepare("DELETE FROM settings WHERE key IN ('razorpay_key_id', 'razorpay_key_secret')").run();
 
 // Never includes the API token itself.
 function delhiveryStatus() {
@@ -434,6 +494,7 @@ function publicProduct(product) {
     description: product.description,
     pricePaise: product.price_paise,
     stock: product.stock,
+    size: product.size,
     imagePath: product.image_path,
   };
 }
@@ -502,6 +563,7 @@ function publicService(service) {
     days: service.days,
     pricePaise: service.price_paise,
     imagePath: service.image_path,
+    addonServiceId: service.addon_service_id || null,
   };
 }
 
@@ -581,7 +643,29 @@ app.use(express.static(publicDirectory, {
     if (filePath.endsWith(".html")) res.setHeader("Cache-Control", "no-cache");
   },
 }));
-app.get("/admin", (req, res) => res.sendFile(path.join(publicDirectory, "admin.html")));
+app.get("/admin", (req, res) => {
+  res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  res.sendFile(path.join(publicDirectory, "admin.html"));
+});
+
+// Public settings every page reads: the WhatsApp number and the Meta Pixel ID, both from the environment.
+function siteConfig() {
+  const whatsappNumber = (process.env.WHATSAPP_NUMBER || "").replace(/\D/g, "");
+  const pixelId = (process.env.META_PIXEL_ID || "").trim();
+  return {
+    whatsappNumber: /^[0-9]{10,15}$/.test(whatsappNumber) ? whatsappNumber : "",
+    pixelId: /^[0-9]{5,20}$/.test(pixelId) ? pixelId : "",
+  };
+}
+app.get("/site-config.js", (req, res) => {
+  res.type("application/javascript").setHeader("Cache-Control", "no-cache");
+  res.send(`window.shaktiSite = ${JSON.stringify(siteConfig())};\n`);
+});
+
+const policyPages = ["privacy", "terms", "refund", "shipping", "contact", "disclaimer"];
+for (const page of policyPages) {
+  app.get(`/${page}`, (req, res) => res.sendFile(path.join(publicDirectory, "pages", `${page}.html`)));
+}
 
 app.get("/api/health", (req, res) => res.json({ status: "ok" }));
 
@@ -673,25 +757,6 @@ app.put("/api/admin/delhivery", requireAdmin, async (req, res) => {
   res.json({ delhivery: delhiveryStatus() });
 });
 
-app.put("/api/admin/razorpay", requireAdmin, async (req, res) => {
-  const keyId = optionalText(req.body && req.body.keyId, "Razorpay Key ID", 60);
-  const enteredSecret = optionalText(req.body && req.body.keySecret, "Razorpay Key Secret", 100);
-  if (!/^rzp_(test|live)_[A-Za-z0-9]{6,40}$/.test(keyId)) {
-    throw httpError(400, "Enter the full Key ID. It starts with rzp_test_ or rzp_live_.");
-  }
-  const current = razorpayKeys();
-  // A blank secret means "keep the saved one", which only makes sense for the same Key ID.
-  const keySecret = enteredSecret || (keyId === current.keyId ? current.keySecret : "");
-  if (!keySecret) throw httpError(400, "Enter the Key Secret that belongs to this Key ID.");
-  await checkRazorpayKeys(keyId, keySecret);
-  db.transaction(() => saveSettings({
-    razorpay_key_id: keyId,
-    razorpay_key_secret: keySecret,
-  }))();
-  setRazorpayKeys(keyId, keySecret);
-  res.json({ razorpay: razorpayStatus() });
-});
-
 app.get("/api/admin/products", requireAdmin, (req, res) => {
   const products = db.prepare("SELECT * FROM products WHERE deleted = 0 ORDER BY id DESC").all();
   res.json({ products });
@@ -731,6 +796,7 @@ function normalizeProduct(input) {
     pricePaise: parsePrice(input.price),
     stock,
     weightGrams: parsePositiveInteger(input.weightGrams, "Shipping weight", 100000),
+    size: optionalText(input.size, "Size", 60),
     active: parseActive(input.active),
   };
 }
@@ -741,11 +807,11 @@ app.post("/api/admin/products", requireAdmin, handleImageUpload, async (req, res
   let result;
   try {
     result = db.prepare(`
-      INSERT INTO products (name, category, description, price_paise, stock, weight_grams, active, image_path, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO products (name, category, description, price_paise, stock, weight_grams, size, active, image_path, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       product.name, product.category, product.description, product.pricePaise,
-      product.stock, product.weightGrams, product.active, imagePath, new Date().toISOString(),
+      product.stock, product.weightGrams, product.size, product.active, imagePath, new Date().toISOString(),
     );
   } catch (error) {
     if (imagePath) await removeUploadedImageIfUnused(imagePath);
@@ -767,10 +833,10 @@ app.put("/api/admin/products/:id", requireAdmin, handleImageUpload, async (req, 
   try {
     result = db.prepare(`
       UPDATE products SET name = ?, category = ?, description = ?, price_paise = ?,
-        stock = ?, weight_grams = ?, active = ?, image_path = ? WHERE id = ?
+        stock = ?, weight_grams = ?, size = ?, active = ?, image_path = ? WHERE id = ?
     `).run(
       product.name, product.category, product.description, product.pricePaise,
-      product.stock, product.weightGrams, product.active, imagePath, id,
+      product.stock, product.weightGrams, product.size, product.active, imagePath, id,
     );
   } catch (error) {
     if (newImagePath) await removeUploadedImageIfUnused(newImagePath);
@@ -803,20 +869,31 @@ function normalizeService(input) {
     days: input.days === undefined || input.days === "" ? 1 : parsePositiveInteger(input.days, "Number of days", 60),
     pricePaise: parsePrice(input.price),
     active: parseActive(input.active),
+    addonServiceId: input.addonServiceId ? parsePositiveInteger(input.addonServiceId, "Add-on package") : null,
   };
+}
+
+// An add-on must be a package (more than one day), and never the session itself.
+function ensureAddonPackage(addonServiceId, ownId) {
+  if (!addonServiceId) return;
+  const addon = db.prepare("SELECT id, days FROM services WHERE id = ? AND deleted = 0").get(addonServiceId);
+  if (!addon || addon.days < 2 || addon.id === ownId) {
+    throw httpError(400, "Choose a package of more than one day as the add-on.");
+  }
 }
 
 app.post("/api/admin/services", requireAdmin, handleImageUpload, async (req, res) => {
   const service = normalizeService(req.body);
+  ensureAddonPackage(service.addonServiceId);
   const imagePath = await saveUploadedImage(req.file);
   let result;
   try {
     result = db.prepare(`
-      INSERT INTO services (name, description, duration_minutes, days, price_paise, active, image_path, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO services (name, description, duration_minutes, days, price_paise, active, addon_service_id, image_path, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       service.name, service.description, service.durationMinutes, service.days,
-      service.pricePaise, service.active, imagePath, new Date().toISOString(),
+      service.pricePaise, service.active, service.addonServiceId, imagePath, new Date().toISOString(),
     );
   } catch (error) {
     if (imagePath) await removeUploadedImageIfUnused(imagePath);
@@ -831,17 +908,19 @@ app.put("/api/admin/services/:id", requireAdmin, handleImageUpload, async (req, 
   const service = normalizeService(req.body);
   const existing = db.prepare("SELECT image_path FROM services WHERE id = ? AND deleted = 0").get(id);
   if (!existing) throw httpError(404, "Session not found.");
+  ensureAddonPackage(service.addonServiceId, id);
   const removeImage = parseRemoveImage(req.body.removeImage);
   const newImagePath = await saveUploadedImage(req.file);
   const imagePath = newImagePath || (removeImage ? null : existing.image_path);
   let result;
   try {
     result = db.prepare(`
-      UPDATE services SET name = ?, description = ?, duration_minutes = ?, days = ?, price_paise = ?, active = ?, image_path = ?
+      UPDATE services SET name = ?, description = ?, duration_minutes = ?, days = ?, price_paise = ?, active = ?,
+        addon_service_id = ?, image_path = ?
       WHERE id = ?
     `).run(
       service.name, service.description, service.durationMinutes, service.days,
-      service.pricePaise, service.active, imagePath, id,
+      service.pricePaise, service.active, service.addonServiceId, imagePath, id,
     );
   } catch (error) {
     if (newImagePath) await removeUploadedImageIfUnused(newImagePath);
@@ -1170,109 +1249,7 @@ async function deliverWorkshopEmail(orderId) {
   }
 }
 
-// While Razorpay is not connected, orders and bookings arrive as requests that the admin confirms.
-app.post("/api/manual-checkout", checkoutLimiter, async (req, res) => {
-  const customer = parseCustomer(req.body && req.body.customer);
-  const items = req.body && req.body.items && req.body.items.length
-    ? parseItems(req.body.items)
-    : [];
-  const booking = req.body && req.body.booking ? parseManualBooking(req.body.booking) : null;
-  const workshop = parseWorkshopBooking(req.body && req.body.workshop);
-  if (workshop && (items.length || booking)) throw httpError(400, "Book a workshop on its own.");
-  if (!items.length && !booking && !workshop) throw httpError(400, "Add a product or choose a Reiki session.");
-  const address = items.length ? parseAddress(req.body.address) : null;
-  await ensureDeliverable(address);
-  const shippingFeePaise = items.length ? flatShippingPaise : 0;
-  const amountPaise =
-    items.reduce((total, item) => total + item.price_paise * item.quantity, 0) +
-    shippingFeePaise +
-    (booking ? booking.price_paise : 0) +
-    (workshop ? workshop.pricePaise : 0);
-  if (amountPaise < 100) throw httpError(400, "The order amount must be at least ₹1.");
-
-  const internalId = crypto.randomUUID();
-  const createdAt = new Date().toISOString();
-  const createOrder = db.transaction(() => {
-    if (booking) ensureManualBookingAvailable(booking);
-    if (workshop) ensureWorkshopSeats(workshop);
-    db.prepare(`
-      INSERT INTO orders
-        (id, razorpay_order_id, customer_name, email, phone, address_json,
-          amount_paise, shipping_fee_paise, status, payment_method, stock_reserved, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      internalId,
-      `manual:${internalId}`,
-      customer.name,
-      customer.email,
-      customer.phone,
-      address ? JSON.stringify(address) : null,
-      amountPaise,
-      shippingFeePaise,
-      "pending_review",
-      "manual_unconfigured",
-      items.length ? 1 : 0,
-      createdAt,
-    );
-    const addItem = db.prepare(`
-      INSERT INTO order_items
-        (order_id, product_id, name, category, price_paise, weight_grams, quantity)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `);
-    const reserveStock = db.prepare(
-      "UPDATE products SET stock = stock - ? WHERE id = ? AND active = 1 AND stock >= ?",
-    );
-    for (const item of items) {
-      if (!reserveStock.run(item.quantity, item.id, item.quantity).changes) {
-        throw httpError(409, `${item.name} does not have enough stock.`);
-      }
-      addItem.run(
-        internalId, item.id, item.name, item.category, item.price_paise,
-        item.weight_grams, item.quantity,
-      );
-    }
-    if (booking) {
-      db.prepare(`
-        INSERT INTO bookings
-          (order_id, service_id, service_name, healer_id, healer_name, starts_at, duration_minutes, days, status, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        internalId,
-        booking.id,
-        booking.name,
-        booking.healerId,
-        booking.healerName,
-        booking.startsAt,
-        booking.duration_minutes,
-        booking.days,
-        "review",
-        createdAt,
-      );
-    }
-    if (workshop) addWorkshopBooking(internalId, workshop, "review", createdAt);
-  });
-  createOrder.immediate();
-  res.status(201).json({ orderId: internalId, amountPaise });
-});
-
-app.get("/api/manual-payments/:id", (req, res) => {
-  const orderId = requireText(req.params.id, "Order ID", 50);
-  const order = db.prepare("SELECT status FROM orders WHERE id = ? AND payment_method = 'manual_unconfigured'").get(orderId);
-  if (!order) {
-    throw httpError(404, "Request not found.");
-  }
-  const booking = db.prepare(`
-    SELECT service_name, healer_name, starts_at
-    FROM bookings WHERE order_id = ?
-  `).get(orderId);
-  const workshop = db.prepare("SELECT workshop_title, starts_at, venue, seats FROM workshop_bookings WHERE order_id = ?").get(orderId);
-  res.json({
-    status: order.status,
-    booking: booking || null,
-    workshop: workshop || null,
-  });
-});
-
+// Requests taken before online payment was required can still be approved or rejected here.
 app.post("/api/admin/orders/:id/payment/approve", requireAdmin, async (req, res) => {
   const orderId = requireText(req.params.id, "Order ID", 50);
   const approve = db.transaction(() => {
@@ -1338,7 +1315,7 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
   const amountPaise =
     items.reduce((total, item) => total + item.price_paise * item.quantity, 0) +
     shippingFeePaise +
-    (booking ? booking.price_paise : 0) +
+    bookingPricePaise(booking) +
     (workshop ? workshop.pricePaise : 0);
   if (amountPaise < 100) throw httpError(400, "The order amount must be at least ₹1.");
 
@@ -1410,8 +1387,10 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     if (booking) {
       db.prepare(`
         INSERT INTO bookings
-          (order_id, service_id, service_name, healer_id, healer_name, starts_at, duration_minutes, days, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (order_id, service_id, service_name, healer_id, healer_name, starts_at, duration_minutes, days,
+            addon_service_id, addon_service_name, addon_starts_at, addon_days, addon_duration_minutes, addon_price_paise,
+            created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         internalId,
         booking.id,
@@ -1421,6 +1400,12 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
         booking.startsAt,
         booking.duration_minutes,
         booking.days,
+        booking.addon ? booking.addon.id : null,
+        booking.addon ? booking.addon.name : null,
+        booking.addon ? booking.addon.startsAt : null,
+        booking.addon ? booking.addon.days : null,
+        booking.addon ? booking.addon.duration_minutes : null,
+        booking.addon ? booking.addon.price_paise : null,
         createdAt,
       );
     }
@@ -1451,6 +1436,7 @@ async function processCapturedPayment(orderId, paymentId) {
     return {
       paid: true,
       orderId: order.id,
+      amountPaise: order.amount_paise,
       status: order.status,
       shipmentStatus: order.shipment_status,
       bookingStatus: (db.prepare("SELECT status FROM bookings WHERE order_id = ?").get(order.id) || {}).status || null,
@@ -1482,18 +1468,7 @@ async function processCapturedPayment(orderId, paymentId) {
       if (!current || current.stock < item.quantity) hasStock = false;
     }
     let bookingAvailable = true;
-    if (booking) {
-      const healer = db.prepare("SELECT slot_times FROM healers WHERE id = ?").get(booking.healer_id);
-      bookingAvailable = openTimes({
-        date: booking.starts_at.slice(0, 10),
-        days: booking.days,
-        durationMinutes: booking.duration_minutes,
-        healerId: booking.healer_id,
-        healerTimes: healer ? healerTimes(healer) : [],
-        excludeOrderId: order.id,
-        now: 0,
-      }).includes(booking.starts_at.slice(11));
-    }
+    if (booking) bookingAvailable = paidBookingAvailable(booking, order.id);
 
     if (hasStock) {
       const decrement = db.prepare("UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?");
@@ -1530,6 +1505,7 @@ async function processCapturedPayment(orderId, paymentId) {
     return {
       paid: true,
       orderId: order.id,
+      amountPaise: order.amount_paise,
       status: finalized.status,
       shipmentStatus: finalized.shipmentStatus,
       bookingStatus: finalized.bookingStatus,
@@ -1549,6 +1525,7 @@ async function processCapturedPayment(orderId, paymentId) {
   return {
     paid: true,
     orderId: order.id,
+    amountPaise: order.amount_paise,
     status: finalized.status,
     bookingStatus: booking ? (finalized.bookingAvailable ? "confirmed" : "review") : null,
     bookingEmailStatus: bookingEmail ? bookingEmail.status : null,

@@ -160,6 +160,7 @@ function bookingCard(booking) {
         <h3>${formatSession(booking.starts_at)} ${statusPill(bookingStatus[booking.status] || [adminEscape(booking.status), "muted"])}</h3>
         <p><strong>${adminEscape(booking.customer_name)}</strong>, ${adminEscape(booking.phone)}</p>
         <p>${adminEscape(booking.service_name)}, ${booking.days > 1 ? `${booking.days}-day package, daily ${booking.duration_minutes} minutes` : `${booking.duration_minutes} minutes`} with ${adminEscape(booking.healer_name || "healer to be assigned")}</p>
+        ${booking.addon_starts_at ? `<p>Add-on: ${adminEscape(booking.addon_service_name)}, from ${formatSession(booking.addon_starts_at)}, daily ${booking.addon_duration_minutes} minutes for ${booking.addon_days} days</p>` : ""}
         ${booking.status === "confirmed" ? `<small>${booking.email_status === "sent" ? "Confirmation email sent" : "Confirmation email not sent. Please message the customer."}</small>` : ""}
       </div>
       <div class="admin-item-actions">
@@ -198,8 +199,8 @@ function renderOverview() {
   if (!settings) return;
   const steps = [
     [settings.razorpay.configured && !settings.razorpay.testMode, settings.razorpay.testMode
-      ? "Razorpay is in test mode. Add your live keys to receive real payments."
-      : "Add your Razorpay keys so customers can pay online. Until then you receive order requests."],
+      ? "Razorpay is in test mode, so payments are not real. Set the live keys on the server to receive real payments."
+      : "Set the Razorpay keys on the server so customers can pay online. Until then, Book and Buy send customers to WhatsApp."],
   ].filter(([done]) => !done);
   document.querySelector("#overview-setup").innerHTML = steps.length ? `
     <h2 class="subsection-title">Finish setting up</h2>
@@ -267,6 +268,7 @@ async function quickSaveProduct(id, changes, message) {
         price: product.price_paise / 100,
         stock: product.stock,
         weightGrams: product.weight_grams,
+        size: product.size,
         active: Boolean(product.active),
       }),
     });
@@ -347,15 +349,11 @@ async function loadSettings() {
 
 function renderRazorpayStatus() {
   const { razorpay } = settings;
-  const form = document.querySelector("#razorpay-form");
-  form.elements.keyId.value = razorpay.keyId;
-  form.elements.keySecret.value = "";
-  form.elements.keySecret.placeholder = razorpay.configured ? "Saved. Leave blank to keep it." : "";
   document.querySelector("#razorpay-status").innerHTML = !razorpay.configured
-    ? `${statusPill(["Not connected", "action"])} Customers can send order requests until you add your keys.`
+    ? `${statusPill(["Not connected", "action"])} Book and Buy send customers to WhatsApp until the keys are set.`
     : razorpay.testMode
-      ? `${statusPill(["Test mode", "action"])} Payments are not real. Add your live keys when you are ready.`
-      : `${statusPill(["Connected", "good"])} Customers can pay online.`;
+      ? `${statusPill(["Test mode", "action"])} Key ${adminEscape(razorpay.keyId)}. Payments are not real.`
+      : `${statusPill(["Connected", "good"])} Key ${adminEscape(razorpay.keyId)}. Customers can pay online.`;
 }
 
 function renderDelhiveryStatus() {
@@ -438,9 +436,10 @@ function openProductForm(product) {
     price: product.price_paise / 100,
     stock: product.stock,
     weightGrams: product.weight_grams,
+    size: product.size,
     description: product.description,
     active: product.active,
-  } : { active: true, category: "crystals" }, ["id", "name", "category", "price", "stock", "weightGrams", "description", "active"]);
+  } : { active: true, category: "crystals" }, ["id", "name", "category", "price", "stock", "weightGrams", "size", "description", "active"]);
   setImagePreview(form, product && product.image_path);
   form.scrollIntoView({ behavior: "smooth", block: "center" });
 }
@@ -451,15 +450,21 @@ function openServiceForm(service) {
   form.hidden = false;
   setFormMessage(form, "");
   document.querySelector("#service-form-title").textContent = service ? "Edit a Reiki session" : "Add a Reiki session";
+  // Only packages (more than one day) can be an add-on, and a session cannot offer itself.
+  form.elements.addonServiceId.innerHTML = '<option value="">None</option>' + services
+    .filter((item) => item.days > 1 && item.id !== service?.id)
+    .map((item) => `<option value="${item.id}">${adminEscape(item.name)} (${adminCurrency(item.price_paise)})</option>`)
+    .join("");
   fillForm(form, service ? {
     id: service.id,
     name: service.name,
     price: service.price_paise / 100,
     durationMinutes: service.duration_minutes,
     days: service.days,
+    addonServiceId: service.addon_service_id || "",
     description: service.description,
     active: service.active,
-  } : { active: true, days: 1 }, ["id", "name", "price", "durationMinutes", "days", "description", "active"]);
+  } : { active: true, days: 1 }, ["id", "name", "price", "durationMinutes", "days", "addonServiceId", "description", "active"]);
   setImagePreview(form, service && service.image_path);
   form.scrollIntoView({ behavior: "smooth", block: "center" });
 }
@@ -819,32 +824,6 @@ document.querySelectorAll('.admin-form input[name="removeImage"]').forEach((inpu
   });
 });
 document.querySelectorAll("[data-refresh]").forEach((button) => button.addEventListener("click", loadOrders));
-
-document.querySelector("#razorpay-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const button = form.querySelector("button[type=submit]");
-  setFormMessage(form, "Checking the keys with Razorpay…");
-  button.disabled = true;
-  try {
-    const result = await adminFetch("/api/admin/razorpay", {
-      method: "PUT",
-      body: JSON.stringify({
-        keyId: form.elements.keyId.value.trim(),
-        keySecret: form.elements.keySecret.value.trim(),
-      }),
-    });
-    settings.razorpay = result.razorpay;
-    renderRazorpayStatus();
-    renderOverview();
-    setFormMessage(form, "");
-    showAdminToast("Razorpay is connected.");
-  } catch (error) {
-    setFormMessage(form, error.message);
-  } finally {
-    button.disabled = false;
-  }
-});
 
 document.querySelector("#delhivery-form").addEventListener("submit", async (event) => {
   event.preventDefault();

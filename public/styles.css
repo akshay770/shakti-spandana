@@ -308,6 +308,32 @@ html[lang="kn"] .hero h1 { font-size: clamp(32px, 4.6vw, 58px); line-height: 1.2
 .toast { position: fixed; z-index: 40; right: 20px; bottom: 20px; max-width: min(400px, calc(100vw - 40px)); padding: 14px 18px; transform: translateY(20px); border-radius: 14px; opacity: 0; pointer-events: none; background: #fff; color: #38220f; box-shadow: 0 8px 34px rgba(24, 12, 6, .4); font-size: 16px; transition: opacity .2s ease, transform .2s ease; }
 .toast.is-visible { transform: translateY(0); opacity: 1; }
 
+/* Online sessions, add-on, product facts, WhatsApp and the policy pages. */
+.hero-online { max-width: 600px; margin: -18px auto 30px; color: var(--lamp-soft); font-size: 16px; font-weight: 600; text-shadow: 0 2px 16px rgba(15, 7, 3, .5); }
+.service-body p.service-online { margin: -8px 0 14px; color: var(--lamp-soft); font-size: 14px; font-weight: 600; }
+.product-facts { margin: -4px 0 14px; padding: 0; list-style: none; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.booking-addon { margin: 4px 0 18px; padding: 14px 16px; border-radius: 18px; background: var(--mist); }
+.modal .addon-check { display: flex; align-items: flex-start; gap: 12px; margin: 0; color: var(--brand); font-size: 16px; font-weight: 600; line-height: 1.4; cursor: pointer; }
+.modal .addon-check input { width: 22px; height: 22px; min-height: 0; flex: 0 0 auto; margin: 0; padding: 0; accent-color: var(--caramel); }
+.addon-check:has(input:disabled) { color: var(--muted); font-weight: 500; cursor: default; }
+.booking-addon .choice-group { margin: 14px 0 0; }
+.booking-addon .choice > span { background: var(--paper); }
+.whatsapp-float { position: fixed; z-index: 30; right: 20px; bottom: 20px; display: grid; width: 58px; height: 58px; place-items: center; border-radius: 50%; background: var(--lamp); color: #2b1c02; box-shadow: 0 8px 28px rgba(15, 7, 3, .45); transition: transform .2s ease, background .2s ease; }
+.whatsapp-float:hover { transform: translateY(-2px); background: #ffcd69; }
+.whatsapp-float:focus-visible { outline: 3px solid var(--lamp-soft); outline-offset: 3px; }
+.whatsapp-float svg { width: 30px; height: 30px; fill: currentColor; }
+body:has(.whatsapp-float) .toast { bottom: 92px; }
+.footer-policies { font-size: 14px; }
+.policy-page main { max-width: 760px; margin: 0 auto; padding: 72px 24px 88px; }
+.policy-page h1 { margin: 0 0 8px; color: var(--brand); font-size: clamp(32px, 5vw, 44px); line-height: 1.15; }
+.policy-page h2 { margin: 34px 0 8px; color: var(--brand); font-size: 22px; }
+.policy-page main p, .policy-page main li { color: var(--ink); font-size: 17px; }
+.policy-page main a:not(.text-link) { color: var(--accent); text-decoration: underline; }
+.policy-page .updated { color: var(--muted); font-size: 15px; }
+.policy-page .pending { padding: 14px 16px; border-left: 4px solid var(--lamp); border-radius: 8px; background: #fdeabf; color: #5a3a06; font-weight: 600; }
+.policy-page .back-home { margin-top: 40px; }
+.policy-page .site-header .language-toggle { display: inline-flex; margin-left: auto; }
+
 @media (max-width: 1020px) {
   .language-toggle { margin-left: auto; }
   .menu-toggle { display: inline-flex; padding: 10px 14px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--brand); cursor: pointer; font-weight: 600; }
@@ -319,6 +345,8 @@ html[lang="kn"] .hero h1 { font-size: clamp(32px, 4.6vw, 58px); line-height: 1.2
   .intro-strip a { padding: 14px 12px; }
 }
 @media (max-width: 760px) {
+  .whatsapp-float { right: 14px; bottom: 14px; width: 54px; height: 54px; }
+  .policy-page main { padding-top: 48px; }
   html { scroll-padding-top: 74px; }
   .announcement { font-size: 13px; }
   .site-header { min-height: 58px; margin: 10px 12px 0; padding-top: 6px; padding-bottom: 6px; }

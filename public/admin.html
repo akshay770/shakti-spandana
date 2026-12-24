@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
+    <meta name="robots" content="noindex, nofollow">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex,nofollow">
     <meta name="theme-color" content="#321c11">
@@ -9,7 +10,7 @@
     <link rel="icon" href="/icons/favicon.ico?v=3" sizes="any">
     <link rel="stylesheet" href="/styles.css?v=35">
     <link rel="stylesheet" href="/admin.css?v=14">
-    <script src="/admin.js?v=14" defer></script>
+    <script src="/admin.js?v=15" defer></script>
   </head>
   <body class="admin-body">
     <header class="admin-header">
@@ -66,6 +67,7 @@
               <label>Price (₹)<input name="price" type="number" min="0" step="0.01" required></label>
               <label>Stock quantity<input name="stock" type="number" min="0" max="10000" step="1" required></label>
               <label>Shipping weight (grams)<input name="weightGrams" type="number" min="1" max="100000" step="1" required></label>
+              <label>Size (optional, shown to customers)<input name="size" maxlength="60" placeholder="For example: fits wrists up to 17 cm"></label>
               <label class="checkbox-label"><input name="active" type="checkbox" checked> Visible in shop</label>
               <label class="wide-field">Description<textarea name="description" rows="3" maxlength="1000" required></textarea></label>
             </div>
@@ -104,6 +106,7 @@
               <label>Price (₹)<input name="price" type="number" min="0" step="0.01" required></label>
               <label>Duration (minutes)<input name="durationMinutes" type="number" min="1" max="300" step="1" required></label>
               <label>Number of days (more than 1 makes it a daily package)<input name="days" type="number" min="1" max="60" step="1" value="1" required></label>
+              <label>Add-on package (optional)<select name="addonServiceId"><option value="">None</option></select></label>
               <label class="checkbox-label"><input name="active" type="checkbox" checked> Visible for booking</label>
               <label class="wide-field">Description<textarea name="description" rows="3" maxlength="1000" required></textarea></label>
             </div>
@@ -222,16 +225,11 @@
         </section>
         <section id="settings-panel" class="admin-panel" hidden>
           <div class="panel-heading"><div><h2>Settings</h2><p>Online payment and delivery.</p></div></div>
-          <form id="razorpay-form" class="admin-form" autocomplete="off">
+          <div class="admin-form">
             <h3>Online payment (Razorpay)</h3>
             <p id="razorpay-status" class="form-note"></p>
-            <div class="admin-form-grid">
-              <label>Key ID<input name="keyId" maxlength="60" placeholder="rzp_live_…" autocomplete="off" spellcheck="false" required></label>
-              <label>Key Secret<input name="keySecret" type="password" maxlength="100" autocomplete="new-password"></label>
-            </div>
-            <p class="admin-message" role="status" aria-live="polite"></p>
-            <button class="button button-primary" type="submit">Check and save</button>
-          </form>
+            <p class="form-note">The keys are set on the server (RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET), not here.</p>
+          </div>
           <form id="delhivery-form" class="admin-form" autocomplete="off">
             <h3>Delivery (Delhivery)</h3>
             <p id="delhivery-status" class="form-note"></p>

@@ -9,9 +9,11 @@
     <link rel="icon" href="/icons/favicon.ico?v=3" sizes="any">
     <link rel="icon" href="/icons/favicon-32x32.png?v=3" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=3">
-    <link rel="stylesheet" href="/styles.css?v=35">
-    <script src="/translations.js?v=22" defer></script>
-    <script src="/app.js?v=24" defer></script>
+    <link rel="stylesheet" href="/styles.css?v=36">
+    <script src="/translations.js?v=23" defer></script>
+    <script src="/site-config.js" defer></script>
+    <script src="/site.js?v=1" defer></script>
+    <script src="/app.js?v=25" defer></script>
   </head>
   <body class="storefront">
     <div class="announcement" data-i18n="announcement">A gentle space to pause, reconnect, and return to yourself</div>
@@ -44,6 +46,7 @@
             <p class="hero-badge"><span aria-hidden="true"></span><span data-i18n="heroBadge">Now booking Reiki sessions</span></p>
             <h1 data-i18n-html="heroTitle">Awaken your energy.<br><em>Embrace your Shakti.</em></h1>
             <p class="hero-intro" data-i18n="heroIntro">Make space for stillness with a Reiki session, or bring a little more intention to your everyday rituals.</p>
+            <p class="hero-online" data-i18n="heroOnline">Online sessions, all India · In Kannada and English</p>
             <div class="hero-actions">
               <a class="button button-primary" href="#sessions" data-i18n="exploreSessions">Explore Reiki sessions</a>
               <a class="text-link" href="#shop"><span data-i18n="discoverShop">Discover the shop</span> <span aria-hidden="true">→</span></a>
@@ -163,7 +166,8 @@
       </a>
       <p data-i18n="footerBody">Thoughtful moments for your everyday wellbeing.</p>
       <div class="footer-icons"><a href="#sessions"><span class="icon-disc" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v3M5.6 5.6l1.8 1.8M18.4 5.6l-1.8 1.8M3 15c2.5 0 4 1.2 5.5 2.5h7C17 16.2 18.5 15 21 15M6 20.5h12"/><circle cx="12" cy="12" r="2.8"/></svg></span><span data-i18n="offerSessions">Reiki sessions</span></a><a href="#shop"><span class="icon-disc" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5 17 8l-5 13.5L7 8zM7 8h10M12 8v13.5"/></svg></span><span data-i18n="offerCrystals">Mindful crystals</span></a><a href="#shop"><span class="icon-disc" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3.5 4.8v13.4c3.5-.3 6.5.2 8.5 1.8 2-1.6 5-2.1 8.5-1.8V4.8C17 4.5 14 5 12 6.5zM12 6.5V20"/></svg></span><span data-i18n="offerBooks">Books & self-care</span></a></div>
-      <div class="footer-links"><a href="#sessions" data-i18n="footerSessions">Sessions</a><a href="#packages" data-i18n="navPackages" data-needs="packages" hidden>Packages</a><a href="#workshops" data-i18n="navWorkshops" data-needs="workshops" hidden>Workshops</a><a href="#healers" data-i18n="navHealers">Healing Hotstars</a><a href="#gallery" data-i18n="navGallery" data-needs="gallery" hidden>Gallery</a><a href="#story" data-i18n="navApproach">Our approach</a><a href="#shop" data-i18n="footerShop">Shop</a><a href="/admin" data-i18n="footerAdmin">Admin</a></div>
+      <div class="footer-links"><a href="#sessions" data-i18n="footerSessions">Sessions</a><a href="#packages" data-i18n="navPackages" data-needs="packages" hidden>Packages</a><a href="#workshops" data-i18n="navWorkshops" data-needs="workshops" hidden>Workshops</a><a href="#healers" data-i18n="navHealers">Healing Hotstars</a><a href="#gallery" data-i18n="navGallery" data-needs="gallery" hidden>Gallery</a><a href="#story" data-i18n="navApproach">Our approach</a><a href="#shop" data-i18n="footerShop">Shop</a></div>
+      <nav class="footer-links footer-policies" aria-label="Policies" data-i18n-aria="policiesNav"><a href="/contact" data-i18n="pageContact">Contact</a><a href="/privacy" data-i18n="pagePrivacy">Privacy</a><a href="/terms" data-i18n="pageTerms">Terms</a><a href="/refund" data-i18n="pageRefund">Refund & cancellation</a><a href="/shipping" data-i18n="pageShipping">Shipping</a><a href="/disclaimer" data-i18n="pageDisclaimer">Disclaimer</a></nav>
       <small class="copyright">© <span id="year"></span> Shakti Spandana</small>
     </footer>
 
@@ -186,11 +190,19 @@
           <legend data-i18n="timeLabel">Available time</legend>
           <div id="booking-times" class="choice-times" aria-live="polite"></div>
         </fieldset>
+        <div id="booking-addon" class="booking-addon" hidden>
+          <label class="addon-check"><input id="addon-check" type="checkbox" name="addon"><span id="addon-label"></span></label>
+          <fieldset id="addon-times-group" class="choice-group" hidden>
+            <legend id="addon-times-legend"></legend>
+            <div id="addon-times" class="choice-times" aria-live="polite"></div>
+          </fieldset>
+        </div>
         <div class="form-grid">
           <label><span data-i18n="yourName">Your name</span><input name="name" autocomplete="name" required maxlength="100"></label>
           <label><span data-i18n="phone">Phone</span><input name="phone" type="tel" autocomplete="tel" required maxlength="20"></label>
         </div>
         <label><span data-i18n="email">Email</span><input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+        <div class="cart-total"><span data-i18n="total">Total</span><strong id="booking-total">₹0</strong></div>
         <p id="booking-payment-note" class="form-note"></p>
         <p class="form-error" role="status" aria-live="polite"></p>
         <button id="booking-submit" class="button button-primary button-full" type="submit" data-i18n="continueManualPayment">Continue to payment</button>
