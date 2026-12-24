@@ -26,8 +26,11 @@ const {
   fetchRazorpayPayments,
   findDelhiveryMode,
   isValidRazorpaySignature,
+  checkRazorpayKeys,
   razorpayConfigured,
   razorpayKeys,
+  razorpayKeysRejected,
+  razorpayReady,
   setDelhivery,
 } = require("./lib/providers");
 
@@ -449,6 +452,7 @@ function razorpayStatus() {
     configured,
     keyId: configured ? keyId : "",
     testMode: configured && keyId.startsWith("rzp_test_"),
+    rejected: razorpayKeysRejected(),
   };
 }
 
@@ -680,7 +684,7 @@ app.get("/api/catalog", (req, res) => {
     services: services.map(publicService),
     workshops: workshops.map(publicWorkshop),
     gallery: gallery.map((photo) => ({ id: photo.id, imagePath: photo.image_path, caption: photo.caption })),
-    onlinePaymentReady: razorpayConfigured(),
+    onlinePaymentReady: razorpayReady(),
     shippingFeePaise: flatShippingPaise,
   });
 });
@@ -1592,6 +1596,15 @@ scheduleRecheck();
 const port = Number(process.env.PORT) || 3000;
 const server = app.listen(port, () => {
   console.log(`Shakti Spandana is available at http://localhost:${port}`);
+});
+
+// Checks the Razorpay keys from the environment once at start, so wrong keys never reach a customer.
+checkRazorpayKeys().then((accepted) => {
+  const { keyId } = razorpayKeys();
+  if (accepted === true) console.log(`Razorpay accepted the keys (${keyId.startsWith("rzp_live_") ? "live" : "test"} mode).`);
+  else if (accepted === false) console.error("Razorpay rejected RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET. Book and Buy go to WhatsApp until they are fixed.");
+  else if (razorpayConfigured()) console.error("Could not reach Razorpay to check the keys; online payment stays on.");
+  else console.log("Razorpay keys are not set. Book and Buy go to WhatsApp.");
 });
 
 function shutDown() {

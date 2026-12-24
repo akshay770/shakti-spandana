@@ -198,9 +198,11 @@ function renderOverview() {
 
   if (!settings) return;
   const steps = [
-    [settings.razorpay.configured && !settings.razorpay.testMode, settings.razorpay.testMode
-      ? "Razorpay is in test mode, so payments are not real. Set the live keys on the server to receive real payments."
-      : "Set the Razorpay keys on the server so customers can pay online. Until then, Book and Buy send customers to WhatsApp."],
+    [settings.razorpay.configured && !settings.razorpay.testMode && !settings.razorpay.rejected, settings.razorpay.rejected
+      ? "Razorpay did not accept the keys on the server. Check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET, then restart the site."
+      : settings.razorpay.testMode
+        ? "Razorpay is in test mode, so payments are not real. Set the live keys on the server to receive real payments."
+        : "Set the Razorpay keys on the server so customers can pay online. Until then, Book and Buy send customers to WhatsApp."],
   ].filter(([done]) => !done);
   document.querySelector("#overview-setup").innerHTML = steps.length ? `
     <h2 class="subsection-title">Finish setting up</h2>
@@ -351,7 +353,9 @@ function renderRazorpayStatus() {
   const { razorpay } = settings;
   document.querySelector("#razorpay-status").innerHTML = !razorpay.configured
     ? `${statusPill(["Not connected", "action"])} Book and Buy send customers to WhatsApp until the keys are set.`
-    : razorpay.testMode
+    : razorpay.rejected
+      ? `${statusPill(["Keys rejected", "action"])} Razorpay did not accept key ${adminEscape(razorpay.keyId)}. Book and Buy send customers to WhatsApp until the keys are fixed.`
+      : razorpay.testMode
       ? `${statusPill(["Test mode", "action"])} Key ${adminEscape(razorpay.keyId)}. Payments are not real.`
       : `${statusPill(["Connected", "good"])} Key ${adminEscape(razorpay.keyId)}. Customers can pay online.`;
 }

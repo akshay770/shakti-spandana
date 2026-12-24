@@ -123,6 +123,25 @@ test("nothing can be booked or bought without Razorpay keys in the environment",
   }
 });
 
+test("keys Razorpay rejects keep customers on WhatsApp and show in admin", async () => {
+  const otherPort = port + 4001;
+  const other = await startServer(otherPort, "bad-keys", { RAZORPAY_KEY_SECRET: "wrong-secret" });
+  try {
+    const at = (url, options) => fetch(`http://127.0.0.1:${otherPort}${url}`, options);
+    let ready = true;
+    for (let attempt = 0; attempt < 20 && ready; attempt += 1) {
+      ready = (await (await at("/api/catalog")).json()).onlinePaymentReady;
+      if (ready) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.equal(ready, false);
+    const login = await at("/api/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: "test-password" }) });
+    const settings = await (await at("/api/admin/settings", { headers: { cookie: login.headers.get("set-cookie").split(";")[0] } })).json();
+    assert.equal(settings.razorpay.rejected, true);
+  } finally {
+    await stopServer(other);
+  }
+});
+
 test("Razorpay keys come only from the environment and the secret is never returned", async () => {
   const catalog = (await call("GET", "/api/catalog")).body;
   assert.equal(catalog.onlinePaymentReady, true);
@@ -130,6 +149,7 @@ test("Razorpay keys come only from the environment and the secret is never retur
   assert.equal((await call("PUT", "/api/admin/razorpay", { keyId: "rzp_live_abcdef123", keySecret })).status, 404);
   const settings = (await call("GET", "/api/admin/settings")).body;
   assert.equal(settings.razorpay.testMode, true);
+  assert.equal(settings.razorpay.rejected, false);
   assert.ok(!JSON.stringify(settings).includes(keySecret));
 });
 
