@@ -20,7 +20,7 @@ async function call(method, url, body, headers) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const setCookie = response.headers.get("set-cookie");
-  if (setCookie) cookie = setCookie.split(";")[0];
+  if (setCookie?.startsWith("rwsh_admin=")) cookie = setCookie.split(";")[0];
   return { status: response.status, body: await response.json() };
 }
 
@@ -458,7 +458,8 @@ test("the Level 1 page sells the guide book with the session and gives it only t
   assert.ok(offer.healers.length > 1);
 
   assert.equal((await call("POST", "/api/checkout", { customer, levelOne, booking: bookingIn(21) })).status, 400, "bought on its own");
-  const order = await call("POST", "/api/checkout", { customer, levelOne });
+  const opened = { "X-Level-One-Opening": offer.opening };
+  const order = await call("POST", "/api/checkout", { customer, levelOne }, opened);
   assert.equal(order.status, 201);
   assert.equal(order.body.amount, 199900 + 29900);
   const saved = async () => (await call("GET", "/api/admin/orders")).body.orders.find((item) => item.id === order.body.internalOrderId);
@@ -479,9 +480,29 @@ test("the Level 1 page sells the guide book with the session and gives it only t
   assert.equal(inAdmin.ad_name, "offer-kn");
   assert.equal(inAdmin.guide_book_token, undefined);
 
-  const plain = await call("POST", "/api/checkout", { customer, levelOne: { ad: "<b>" } });
+  const plain = await call("POST", "/api/checkout", { customer, levelOne: { ad: "<b>" } }, opened);
   assert.equal(plain.body.amount, 199900);
   assert.equal((await pay(plain.body, "pay_plain")).body.guideBookPath, null);
+
+  // The offer price lasts five minutes from the first opening, and only the server can say when that was.
+  const openedAgo = (seconds, secret = "test-session-secret") => {
+    const time = Date.now() - seconds * 1000;
+    return `${time}.${crypto.createHmac("sha256", secret).update(`level-1-offer:${time}`).digest("base64url")}`;
+  };
+  const early = (await call("GET", "/api/level-1", null, { cookie: `level_one_opening=${openedAgo(200)}` })).body;
+  assert.equal(early.offerPrice, 199900);
+  assert.ok(Math.abs(early.offerEndsAt - early.now - 100000) < 2000, "a reload keeps the time that is left");
+  const late = openedAgo(400);
+  for (const headers of [{ cookie: `level_one_opening=${late}` }, { "X-Level-One-Opening": late }, { cookie: `level_one_opening=${late}`, "X-Level-One-Opening": openedAgo(5) }]) {
+    const after = (await call("GET", "/api/level-1", null, headers)).body;
+    assert.deepEqual([after.offerPrice, after.regularPrice, after.offerEndsAt, after.guideBookPrice], [250000, null, null, 29900]);
+  }
+  const buyAt = (token, price) => call("POST", "/api/checkout", { customer, levelOne: { price } }, { "X-Level-One-Opening": token });
+  assert.equal((await buyAt(late, 199900)).status, 409, "the offer price is refused afterwards");
+  assert.equal((await buyAt(late, 250000)).body.amount, 250000);
+  assert.equal((await buyAt(openedAgo(310), 199900)).body.amount, 199900, "pressed in the last seconds");
+  assert.equal((await buyAt(openedAgo(310), 250000)).body.amount, 250000, "pressed just after it");
+  assert.equal((await buyAt(openedAgo(5, "forged"), 199900)).status, 409, "a made-up time does not count");
 
   // Visitors outside India see and pay dollars, decided by the server from their address.
   const from = (address) => ({ "X-Forwarded-For": address });
@@ -528,7 +549,7 @@ test("the landing page shows rupees to everyone while dollars are off", async ()
     await upload("PUT", `/api/admin/services/${service.id}`, { ...fields, price: 2500 });
     offer = (await call("GET", "/api/level-1", null, america)).body;
     assert.deepEqual([offer.offerPrice, offer.regularPrice], [199900, 250000]);
-    const order = await call("POST", "/api/checkout", { customer, levelOne: { currency: "INR" } }, america);
+    const order = await call("POST", "/api/checkout", { customer, levelOne: { currency: "INR" } }, { ...america, "X-Level-One-Opening": offer.opening });
     assert.deepEqual([order.body.amount, order.body.currency], [199900, "INR"]);
   } finally {
     base = mainBase;

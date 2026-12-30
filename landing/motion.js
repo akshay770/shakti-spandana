@@ -104,6 +104,18 @@
     scene.style.setProperty("--py", `${(0.5 - event.clientY / window.innerHeight) * 16}px`);
   });
 
+  // The top bar marks the section being read, and its menu closes after a choice.
+  const links = [...document.querySelectorAll(".links a")];
+  const reading = new IntersectionObserver((entries) => {
+    for (const { isIntersecting, target } of entries) {
+      const link = links.find((item) => item.hash === `#${target.id}`);
+      if (isIntersecting) link.setAttribute("aria-current", "true");
+      else link.removeAttribute("aria-current");
+    }
+  }, { rootMargin: "-45% 0px -54% 0px" });
+  for (const link of links) reading.observe(document.querySelector(link.hash));
+  $("menu").addEventListener("click", () => $("menu").hidePopover());
+
   // The breathing lotus.
   function bloom(open, seconds) {
     const { style } = $("lotus");
