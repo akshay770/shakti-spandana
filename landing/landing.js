@@ -1,7 +1,7 @@
 // The Reiki Level 1 landing page for ads. Payment and the Meta Pixel are the same as on the main site.
 
 // One headline per ad, to match its picture. Link an ad to https://app.reikishakthi.com/?ad=name, such as ?ad=recharge.
-// The US ads add -us to the name, which shows the same headline. The Kannada ads add -kn. The full name is kept with the order.
+// The US ads add -us to the name and the Kannada ads add -kn, which show the same headline. The full name is kept with the order.
 const ADS = {
   recharge: "Your phone recharges in an hour. Learn Reiki in one.",
   "just-hands": "Reiki needs no equipment. Just these.",
@@ -9,16 +9,17 @@ const ADS = {
   "since-1922": "Reiki began in Japan in 1922. Yours can begin in an hour.",
   "first-stamp": "Every Reiki journey starts with one stamp.",
   suitcase: "Learn Reiki. Leave the suitcase.",
-};
-
-const INTRO_KN = "ಕನ್ನಡದಲ್ಲಿ 60 ನಿಮಿಷಗಳ ಲೈವ್ ಆನ್‌ಲೈನ್ ಸೆಷನ್. ದೀಕ್ಷೆ, ಕೈಗಳ ಸ್ಥಾನಗಳು ಮತ್ತು ಸ್ವಯಂ ಅಭ್ಯಾಸದ ಮಾರ್ಗದರ್ಶನ.";
-const ADS_KN = {
-  recharge: "ಫೋನ್ ಚಾರ್ಜ್ ಆಗಲು ಒಂದು ಗಂಟೆ. ರೇಖಿ ಕಲಿಯಲೂ ಒಂದೇ ಗಂಟೆ.",
-  "just-hands": "ರೇಖಿಗೆ ಉಪಕರಣ ಬೇಡ. ಈ ಕೈಗಳೇ ಸಾಕು.",
-  meeting: "ಕೊನೆಗೂ ನಿಮಗಾಗಿ ಒಂದು ಮೀಟಿಂಗ್: ರೇಖಿ.",
-  "since-1922": "ರೇಖಿ ಶುರುವಾದದ್ದು 1922ರಲ್ಲಿ, ಜಪಾನ್‌ನಲ್ಲಿ. ನಿಮ್ಮದು ಒಂದೇ ಗಂಟೆಯಲ್ಲಿ.",
-  "first-stamp": "ಪ್ರತಿ ರೇಖಿ ಪಯಣವೂ ಒಂದು ಮುದ್ರೆಯಿಂದ ಶುರು.",
-  suitcase: "ರೇಖಿ ಕಲಿಯಿರಿ. ಸೂಟ್‌ಕೇಸ್ ಬೇಡ.",
+  "new-year": "New year. New habit. This time, Reiki.",
+  "in-kannada": "Learn Reiki in Kannada.",
+  "class-of-one": "In this class, you are the only student.",
+  "26-hands": "26 hand postures. Learn them one by one.",
+  "21-days": "One hour of learning. 21 days of practice.",
+  "inside-the-hour": "What happens in those 60 minutes?",
+  "first-step": "The first step needs no experience.",
+  "what-you-get": "What do you get in Reiki Level 1?",
+  "phone-class": "Your phone is your Reiki classroom.",
+  "coffee-break": "Ten minutes for coffee. One hour for Reiki.",
+  "two-characters": "Rei + Ki = Reiki.",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -31,15 +32,7 @@ const ad = Object.hasOwn(ADS, angle) ? adParam : "";
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 let offer = null;
 
-const introEnglish = $("lead").textContent;
-function showHeadline(kannada) {
-  if (!ad) return;
-  $("headline").textContent = (kannada ? ADS_KN : ADS)[angle];
-  $("lead").textContent = kannada ? INTRO_KN : introEnglish;
-  for (const id of ["headline", "lead"]) $(id).lang = kannada ? "kn" : "en";
-  $("headline").style.lineHeight = kannada ? 1.25 : "";
-}
-showHeadline(ad.endsWith("-kn"));
+if (ad) $("headline").textContent = ADS[angle];
 
 function total() {
   return offer.offerPrice + ($("guide").checked ? offer.guideBookPrice : 0);
@@ -278,7 +271,6 @@ async function start() {
     showPrices();
     if (offer.currency !== "INR") {
       document.body.classList.add("abroad");
-      showHeadline(false); // No Kannada abroad.
       for (const element of document.querySelectorAll("[data-abroad]")) element.textContent = element.dataset.abroad;
       $("phone").placeholder = "+1 555 123 4567";
     }
