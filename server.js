@@ -51,6 +51,9 @@ const levelOneDollarCents = 1900;
 const guideBookDollarCents = 400;
 // The offer price on the Level 1 landing page. The main site keeps charging the price set in Admin.
 const levelOneOfferPaise = 199900;
+const levelOneOfferMs = 5 * 60 * 1000;
+// A purchase started in the last seconds may arrive a little late.
+const levelOneOfferGraceMs = 20 * 1000;
 // The Reiki Level 1 landing page for ads has its own address and its own folder; the main site does not show it.
 const landingDirectory = path.join(root, "landing");
 const landingHost = (process.env.LANDING_HOST || "app.reikishakthi.com").toLowerCase();
@@ -368,20 +371,42 @@ function levelOneService() {
     .find((service) => /\blevel\s*1\b/i.test(service.name));
 }
 
+// Each visitor has the offer price for five minutes from first opening the page. The signed opening time is kept in a
+// cookie, so reloading or coming back later does not start it again. The page also sends it along, for browsers without cookies.
+function signOpening(openedAt) {
+  return `${openedAt}.${crypto.createHmac("sha256", process.env.SESSION_SECRET).update(`level-1-offer:${openedAt}`).digest("base64url")}`;
+}
+
+function levelOneOpening(req) {
+  if (!process.env.SESSION_SECRET) return null;
+  const cookie = (req.headers.cookie || "").split(";").map((part) => part.trim()).find((part) => part.startsWith("level_one_opening="));
+  const openings = [cookie && cookie.slice("level_one_opening=".length), req.get("X-Level-One-Opening")]
+    .filter(Boolean)
+    .filter((token) => {
+      const expected = Buffer.from(signOpening(token.split(".")[0]));
+      const received = Buffer.from(token);
+      return expected.length === received.length && crypto.timingSafeEqual(expected, received);
+    });
+  return openings.sort((one, other) => parseInt(one, 10) - parseInt(other, 10))[0] || null;
+}
+
 function guideBookReady() {
   return fs.existsSync(guideBookFile);
 }
 
 // What this visitor pays on the landing page, in paise or cents. Rupees, except abroad when dollars are turned on.
 // There is no regular price in dollars to strike through.
-function levelOnePrices(req, service) {
+function levelOnePrices(req, service, opening, graceMs = 0) {
   if (landingDollars && (visitorCountry(req) || "IN") !== "IN") {
     return { currency: "USD", offerPrice: levelOneDollarCents, regularPrice: null, guideBookPrice: guideBookDollarCents };
   }
+  const offerEnd = opening ? parseInt(opening, 10) + levelOneOfferMs : 0;
+  const reduced = service.price_paise > levelOneOfferPaise && Date.now() < offerEnd + graceMs;
   return {
     currency: "INR",
-    offerPrice: Math.min(service.price_paise, levelOneOfferPaise),
-    regularPrice: service.price_paise > levelOneOfferPaise ? service.price_paise : null,
+    offerPrice: reduced ? levelOneOfferPaise : service.price_paise,
+    regularPrice: reduced ? service.price_paise : null,
+    offerEndsAt: reduced ? offerEnd : null,
     guideBookPrice: guideBookPricePaise,
   };
 }
@@ -393,7 +418,7 @@ function parseLevelOne(input, req, customer) {
   if (!service) throw httpError(400, "Reiki Level 1 is not available right now.");
   const guideBook = input.guideBook === true;
   if (guideBook && !guideBookReady()) throw httpError(409, "The guide book is not available right now. Untick it to continue.");
-  const prices = levelOnePrices(req, service);
+  const prices = levelOnePrices(req, service, levelOneOpening(req));
   if (input.currency && input.currency !== prices.currency) {
     throw httpError(409, "The price for your location has changed. Please reload the page to see it.");
   }
@@ -401,7 +426,15 @@ function parseLevelOne(input, req, customer) {
     throw httpError(400, "Start your phone number with + and your country code, for example +1.");
   }
   const guideBookPrice = guideBook ? prices.guideBookPrice : 0;
-  return { name: service.name, guideBook, guideBookPrice, ad: parseAdName(input.ad), currency: prices.currency, price: prices.offerPrice + guideBookPrice };
+  let price = prices.offerPrice + guideBookPrice;
+  if (input.price !== undefined && input.price !== price) {
+    price = levelOnePrices(req, service, levelOneOpening(req), levelOneOfferGraceMs).offerPrice + guideBookPrice;
+  }
+  // Nobody is charged another price than the page showed.
+  if (input.price !== undefined && input.price !== price) {
+    throw httpError(409, "The price has changed. Please reload the page to see it.");
+  }
+  return { name: service.name, guideBook, guideBookPrice, ad: parseAdName(input.ad), currency: prices.currency, price };
 }
 
 // Which ad brought the customer, from the landing page address. Only a short plain name is kept.
@@ -773,7 +806,13 @@ for (const page of policyPages) {
 
 app.get("/api/level-1", (req, res) => {
   const service = levelOneService();
-  const prices = service ? levelOnePrices(req, service) : null;
+  let opening = levelOneOpening(req);
+  if (!opening && process.env.SESSION_SECRET) opening = signOpening(Date.now());
+  const prices = service ? levelOnePrices(req, service, opening) : null;
+  if (opening) {
+    const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+    res.setHeader("Set-Cookie", `level_one_opening=${opening}; HttpOnly; SameSite=Lax; Path=/api; Max-Age=31536000${secure}`);
+  }
   res.setHeader("Cache-Control", "private, no-store");
   res.json({
     service: service ? publicService(service) : null,
@@ -781,6 +820,8 @@ app.get("/api/level-1", (req, res) => {
     ...prices,
     guideBookPrice: prices && guideBookReady() ? prices.guideBookPrice : null,
     onlinePaymentReady: razorpayReady(),
+    opening,
+    now: Date.now(), // The countdown follows this clock, not the visitor's.
   });
 });
 
