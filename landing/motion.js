@@ -39,11 +39,12 @@
   }
   document.documentElement.classList.add("motion");
 
-  // First screen: golden sparks rise from between the hands, and the picture shifts a little with the pointer.
+  // First screen: golden sparks rise from between the hands. Half of them reach for the pointer.
   const scene = $("scene");
   const canvas = $("sparks");
   const paint = canvas.getContext("2d");
   const hands = { x: 0, y: 0 };
+  const pointer = { x: 0, y: 0, pull: 0 };
   let width = 0;
   let height = 0;
   const glow = document.createElement("canvas");
@@ -67,7 +68,7 @@
     // The photo is 1024 by 1024, the light is at 512, 635, and the crop matches object-position in landing.css.
     const zoom = Math.max(width, height) * 1.08 / 1024;
     hands.x = width / 2;
-    hands.y = height * -0.04 + (height * 1.08 - 1024 * zoom) * 0.12 + 635 * zoom;
+    hands.y = height * -0.04 + (height * 1.08 - 1024 * zoom) * 0.06 + 635 * zoom;
     scene.style.setProperty("--hx", `${hands.x}px`);
     scene.style.setProperty("--hy", `${hands.y}px`);
   }).observe(scene);
@@ -76,22 +77,29 @@
     x: (Math.random() - 0.5) * 70, y: Math.random() * 40, life,
     speed: 0.0022 + Math.random() * 0.003, size: 3 + Math.random() * 11, sway: Math.random() * 6.28, spread: (Math.random() - 0.5) * 1.6,
   });
-  const sparks = Array.from({ length: 54 }, () => spark(Math.random()));
+  const sparks = Array.from({ length: 72 }, () => spark(Math.random()));
   whileVisible(scene, (now) => {
     paint.clearRect(0, 0, width, height);
     paint.globalCompositeOperation = "lighter";
+    pointer.pull *= 0.985;
     sparks.forEach((item, index) => {
       item.life += item.speed;
       if (item.life >= 1) sparks[index] = item = spark();
-      const rise = item.life * height * 0.42;
-      const x = hands.x + item.x + item.spread * rise * 0.55 + Math.sin(now / 900 + item.sway) * 12;
-      const y = hands.y + item.y - rise;
+      const rise = item.life * height * 0.5;
+      let x = hands.x + item.x + item.spread * rise * 0.55 + Math.sin(now / 900 + item.sway) * 12;
+      let y = hands.y + item.y - rise;
+      if (index % 2) {
+        x += (pointer.x - x) * pointer.pull * item.life * 0.75;
+        y += (pointer.y - y) * pointer.pull * item.life * 0.75;
+      }
       paint.globalAlpha = Math.sin(item.life * Math.PI) * 0.9;
       paint.drawImage(glow, x - item.size, y - item.size, item.size * 2, item.size * 2);
     });
   });
   document.querySelector("header").addEventListener("pointermove", (event) => {
     if (calm.matches) return;
+    const box = scene.getBoundingClientRect();
+    Object.assign(pointer, { x: event.clientX - box.left, y: event.clientY - box.top, pull: 1 });
     scene.style.setProperty("--px", `${(0.5 - event.clientX / window.innerWidth) * 22}px`);
     scene.style.setProperty("--py", `${(0.5 - event.clientY / window.innerHeight) * 16}px`);
   });

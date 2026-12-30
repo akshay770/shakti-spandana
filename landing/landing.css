@@ -25,10 +25,11 @@ nav b{color:var(--cream);font-size:19px}nav a{color:var(--cream);font-size:15px;
 .hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);min-height:min(700px,max(88vh,600px))}
 .hero>div{padding:104px 32px 56px max(5vw,18px,calc((100vw - 1160px)/2));align-self:center;display:grid;gap:20px;justify-items:start}
 .hero>figure{order:2;position:relative;overflow:hidden}
-.hero img{position:absolute;inset:-4%;width:108%;height:108%;object-fit:cover;object-position:50% 12%;transform:translate3d(var(--px,0),var(--py,0),0);transition:transform .9s cubic-bezier(.2,.7,.2,1)}
+.hero img{position:absolute;inset:-4%;width:108%;height:108%;object-fit:cover;object-position:50% 6%}
 .hero canvas{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
-/* The light and the sparks move with the photo, so they stay between the hands. */
-.light,.hero canvas{transform:translate3d(var(--px,0),var(--py,0),0);transition:transform .9s cubic-bezier(.2,.7,.2,1)}
+/* The photo, the light and the sparks move as one, so the light stays between the hands. */
+.picture{position:absolute;inset:0;transform:translate3d(var(--px,0),var(--py,0),0);transition:transform .9s cubic-bezier(.2,.7,.2,1);transform-origin:var(--hx,50%) var(--hy,60%);animation:near 9s ease-in-out infinite alternate}
+@keyframes near{to{scale:1.045}}
 .light{position:absolute;left:var(--hx,50%);top:var(--hy,48%);width:0;height:0}
 .light i{position:absolute;left:-120px;top:-120px;width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,#fff2cf99,#f7b43c33 42%,#f7b43c00 68%);animation:breathe 6s ease-in-out infinite}
 .light i+i{background:none;border:1.5px solid #ffe3a3;opacity:0;animation:ring 6s ease-out infinite}.light i+i+i{animation-delay:3s}
@@ -55,6 +56,7 @@ nav b{color:var(--cream);font-size:19px}nav a{color:var(--cream);font-size:15px;
 .motion .drift.on{opacity:1;transform:none}
 .breathe{background:radial-gradient(90% 120% at 25% 60%,#6b3a1c,var(--deep) 70%)}
 .lotus{position:relative;max-width:440px;width:100%;margin:auto}
+.lotus{animation:float 7s ease-in-out infinite alternate}@keyframes float{from{translate:0 7px;scale:.97}to{translate:0 -9px;scale:1.03}}
 .lotus img{position:relative;display:block;width:100%;height:auto;transform:scale(var(--open,.85));filter:brightness(var(--lit,.9));transition:transform var(--t,3s) ease-in-out,filter var(--t,3s) ease-in-out}
 .halo{position:absolute;left:50%;top:52%;width:92%;aspect-ratio:1;margin:-46% 0 0 -46%;border-radius:50%;background:radial-gradient(circle,#f7b43c77,#f7b43c00 66%);transform:scale(var(--s,.7));transition:transform var(--t,3s) ease-in-out}
 .phase{position:relative;text-align:center;font-size:28px;font-weight:600;color:var(--pale);min-height:1.5em;line-height:1.3}
