@@ -47,7 +47,7 @@ The page for ads is in `landing/` and is served only at `LANDING_HOST` (default 
 
 It sells the active session with "Level 1" in its name, for ₹1,999 (`levelOneOfferPaise` in `server.js`), with the price set in Admin struck through when it is higher. Everyone sees rupees. Set `LANDING_DOLLARS=true` to let visitors outside India see and pay $19, and $4 for the guide book (`levelOneDollarCents` and `guideBookDollarCents`). The server decides this from the visitor's address (`lib/country.js`), so the reverse proxy must send `X-Forwarded-For`; an unknown address gets rupees. Dollar payments need international payments turned on in Razorpay. Run `npm update @ip-location-db/geo-whois-asn-country-mmdb` now and then to refresh the country list. The main site keeps the Admin price, in rupees. Healers are shown for information only. Buy now goes to payment, and the session time is agreed on WhatsApp afterwards. Purchases appear in **Admin → Orders** with the ad's name. Link each ad to `https://app.reikishakthi.com/?ad=name`; the names and headlines are in `ADS` in `landing/landing.js`.
 
-The ₹299 guide book checkbox appears once the PDF is at `data/guide-book.pdf` (or `GUIDE_BOOK_FILE`). Never commit the PDF: this repository is public. Buyers get a private download link after payment and in the confirmation email, which uses `SITE_URL`.
+The ₹299 guide book checkbox appears once the PDF is saved in **Admin → Settings**, which stores it at `data/guide-book.pdf` (or `GUIDE_BOOK_FILE`). Never commit the PDF: this repository is public. Buyers get a private download link after payment and in the confirmation email, which uses `SITE_URL`.
 
 ## Policy pages
 

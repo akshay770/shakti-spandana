@@ -344,6 +344,7 @@ async function loadSettings() {
     settings = await adminFetch("/api/admin/settings");
     renderRazorpayStatus();
     renderDelhiveryStatus();
+    renderGuideBookStatus();
     renderOrders();
     renderOverview();
   } catch (error) {
@@ -373,6 +374,13 @@ function renderDelhiveryStatus() {
     : delhivery.mode === "test"
       ? `${statusPill(["Test mode", "action"])} This is a test token, so nothing is really picked up. Add your live token when you are ready.`
       : `${statusPill(["Connected", "good"])} Paid orders are sent to Delhivery automatically.`;
+}
+
+function renderGuideBookStatus() {
+  const { guideBook } = settings;
+  document.querySelector("#guide-book-status").innerHTML = guideBook.ready
+    ? `${statusPill(["On sale", "good"])} Saved ${new Date(guideBook.updatedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}, ${(guideBook.size / 1048576).toFixed(1)} MB. The Level 1 page offers it for ₹299.`
+    : `${statusPill(["Not on sale", "action"])} The Level 1 page shows the guide book checkbox once you save the PDF here.`;
 }
 
 function setFormMessage(form, message) {
@@ -818,7 +826,7 @@ document.querySelector("#gallery-list").addEventListener("click", async (event) 
   }
   await loadGallery();
 });
-document.querySelectorAll('.admin-form input[type="file"]').forEach((input) => {
+document.querySelectorAll('.admin-form input[type="file"][name="image"]').forEach((input) => {
   input.addEventListener("change", () => updateSelectedImagePreview(input.form));
 });
 document.querySelectorAll('.admin-form input[name="removeImage"]').forEach((input) => {
@@ -848,6 +856,26 @@ document.querySelector("#delhivery-form").addEventListener("submit", async (even
     renderOrders();
     setFormMessage(form, "");
     showAdminToast("Delhivery is connected.");
+  } catch (error) {
+    setFormMessage(form, error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.querySelector("#guide-book-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector("button[type=submit]");
+  setFormMessage(form, "Uploading…");
+  button.disabled = true;
+  try {
+    const result = await adminFetch("/api/admin/guide-book", { method: "PUT", body: new FormData(form) });
+    settings.guideBook = result.guideBook;
+    renderGuideBookStatus();
+    form.reset();
+    setFormMessage(form, "");
+    showAdminToast("The guide book is saved.");
   } catch (error) {
     setFormMessage(form, error.message);
   } finally {
