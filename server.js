@@ -690,15 +690,25 @@ const loginLimiter = rateLimit({
   standardHeaders: "draft-8",
   legacyHeaders: false,
 });
-const checkoutLimiter = rateLimit({
+const mainCheckoutLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 30,
-  // Counted for each visitor. Without this, everyone behind the reverse proxy would share one limit.
-  keyGenerator: (req) => ipKeyGenerator(visitorAddress(req) || ""),
-  validate: { xForwardedForHeader: false },
   standardHeaders: "draft-8",
   legacyHeaders: false,
 });
+
+// The landing page has its own limit, counted for each visitor. By connection address, everyone behind the
+// reverse proxy would share one limit, which a busy ad could use up.
+const landingCheckoutLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(visitorAddress(req) || ""),
+  validate: { xForwardedForHeader: false },
+});
+const checkoutLimiter = (req, res, next) =>
+  (req.hostname === landingHost ? landingCheckoutLimiter : mainCheckoutLimiter)(req, res, next);
 
 const landingFiles = express.static(landingDirectory, {
   maxAge: "1h",

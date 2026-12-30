@@ -492,4 +492,11 @@ test("the Level 1 page sells the guide book with the session and gives it only t
   assert.deepEqual([dollarOrder.amount_paise, dollarOrder.currency], [2300, "USD"]);
   const shop = await call("POST", "/api/checkout", { customer, booking: bookingIn(22) }, america);
   assert.equal(shop.body.currency, "INR", "the main site stays in rupees");
+
+  // The landing page's limit is its own and counts each visitor, so ads can't use up the main site's.
+  const attempt = async (url, address) => (await fetch(`${url}/api/payments/verify`, { method: "POST", headers: from(address) })).status;
+  for (let count = 0; count < 30; count += 1) await attempt(landing, "49.36.0.1");
+  assert.equal(await attempt(landing, "49.36.0.1"), 429);
+  assert.equal(await attempt(landing, "49.36.0.2"), 400, "another visitor");
+  assert.equal(await attempt(base, "49.36.0.1"), 400, "the main site");
 });
