@@ -220,7 +220,7 @@ function startCountdown() {
   const end = offer.offerEndsAt;
   const ahead = offer.now - Date.now();
   for (const element of long) {
-    element.replaceChildren(Object.assign(document.createElement("p"), { textContent: `Level 1 is ${money(offer.offerPrice)} until this timer ends. Then it’s ${money(offer.regularPrice)}.` }));
+    element.replaceChildren(Object.assign(document.createElement("p"), { textContent: `Goes to ${money(offer.regularPrice)} in` }));
     const row = Object.assign(document.createElement("div"), { ariaHidden: "true" });
     for (const name of ["minutes", "seconds"]) {
       const cell = document.createElement("span");
