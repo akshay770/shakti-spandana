@@ -6,9 +6,9 @@ const adminEscape = (value) => String(value ?? "").replace(/[&<>"']/g, (characte
   "'": "&#39;",
 }[character]));
 
-const adminCurrency = (paise) => new Intl.NumberFormat("en-IN", {
+const adminCurrency = (paise, currency = "INR") => new Intl.NumberFormat("en-IN", {
   style: "currency",
-  currency: "INR",
+  currency,
   maximumFractionDigits: 2,
 }).format(paise / 100);
 
@@ -138,9 +138,10 @@ function orderCard(order) {
       <div>
         <h3>${adminEscape(order.customer_name)} ${statusPill(orderStatus[order.status] || [adminEscape(order.status), "muted"])}</h3>
         <p>${items || (booking ? `${adminEscape(booking.service_name)}, ${formatSession(booking.starts_at)}` : workshop ? `Workshop: ${adminEscape(workshop.workshop_title)}, ${workshop.seats} seat${workshop.seats > 1 ? "s" : ""}` : "Reiki session")}</p>
-        <p><strong>${adminCurrency(order.amount_paise)}</strong>${address ? ` (${order.shipping_fee_paise ? `includes ${adminCurrency(order.shipping_fee_paise)} shipping` : "no shipping fee added"})` : ""}</p>
+        <p><strong>${adminCurrency(order.amount_paise, order.currency)}</strong>${address ? ` (${order.shipping_fee_paise ? `includes ${adminCurrency(order.shipping_fee_paise)} shipping` : "no shipping fee added"})` : ""}</p>
         ${address ? `<p>${adminEscape(address.address)}, ${adminEscape(address.city)}, ${adminEscape(address.state)} ${adminEscape(address.pincode)}</p>` : ""}
         ${address && paid ? `<p>Delivery: ${adminEscape(shippingStatus[order.shipment_status] || order.shipment_status)}${order.shipment_tracking ? `, waybill <a href="https://www.delhivery.com/track-v2/package/${encodeURIComponent(order.shipment_tracking)}" target="_blank" rel="noopener">${adminEscape(order.shipment_tracking)}</a>` : ""}${order.shipment_error ? `. ${adminEscape(order.shipment_error)}` : ""}</p>` : ""}
+        ${order.level_one_name && paid ? `<p>From the Level 1 page${order.ad_name ? `, ad: ${adminEscape(order.ad_name)}` : ""}. Agree the session time with the customer.${order.guide_book_path ? ` <a href="${adminEscape(order.guide_book_path)}">Their guide book link</a>.` : ""}${order.level_one_email_status === "sent" ? "" : " Confirmation email not sent. Please message the customer."}</p>` : ""}
         <small>${payment ? `${payment} · ` : ""}${formatDay(order.created_at)} · Order ${adminEscape(order.id.slice(0, 8))}</small>
       </div>
       <div class="admin-item-actions">
@@ -175,6 +176,7 @@ function bookingCard(booking) {
 function renderOverview() {
   const month = new Date().toISOString().slice(0, 7);
   const paidThisMonth = orders.filter((order) => ["paid", "paid_review"].includes(order.status) && order.created_at.startsWith(month));
+  const paidIn = (currency) => paidThisMonth.filter((order) => order.currency === currency).reduce((total, order) => total + order.amount_paise, 0);
   const waiting = orders.filter(needsAction);
   const upcoming = bookings.filter(isUpcoming).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
   const lowStock = products.filter((product) => product.active && product.stock <= lowStockLimit);
@@ -189,7 +191,7 @@ function renderOverview() {
     [waitingOrders || !waiting.length ? "orders" : "bookings", waiting.length, "Waiting for you"],
     ["bookings", upcoming.length, "Upcoming sessions"],
     ["products", lowStock.length, "Low or out of stock"],
-    ["orders", adminCurrency(paidThisMonth.reduce((total, order) => total + order.amount_paise, 0)), "Paid orders this month"],
+    ["orders", [paidIn("INR") || !paidIn("USD") ? adminCurrency(paidIn("INR")) : "", paidIn("USD") ? adminCurrency(paidIn("USD"), "USD") : ""].filter(Boolean).join(" + "), "Paid orders this month"],
   ].map(([tab, value, label]) => `<button type="button" data-go="${tab}"><strong>${value}</strong><span>${label}</span></button>`).join("");
   document.querySelector("#overview-orders").innerHTML = waiting.slice(0, 5).map(orderCard).join("")
     || '<p class="admin-empty">Nothing is waiting. New orders and requests appear here.</p>';
@@ -569,7 +571,7 @@ function renderOrders() {
   const search = document.querySelector("#order-search").value.trim().toLowerCase();
   const show = document.querySelector("#order-show").value;
   document.querySelector("#order-list").innerHTML = orders
-    .filter((order) => order.address_json)
+    .filter((order) => order.address_json || order.level_one_name)
     .filter((order) => `${order.customer_name} ${order.phone} ${order.email} ${order.id}`.toLowerCase().includes(search))
     .filter((order) => ({
       open: !["pending", "expired"].includes(order.status),

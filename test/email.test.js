@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { bookingEmailContent, smtpConfigured } = require("../lib/email");
+const { bookingEmailContent, levelOneEmailContent, smtpConfigured } = require("../lib/email");
 
 test("requires SMTP host and sender, with credentials supplied as a pair", () => {
   const original = {
@@ -68,4 +68,11 @@ test("lists an add-on package in the confirmation", () => {
   assert.match(text, /Add-on: 7 Days Reiki Healing Package/);
   assert.match(text, /16 January 2027/);
   assert.match(text, /for 7 days/);
+});
+
+test("the Level 1 email includes the guide book link only when it was bought", () => {
+  const order = { id: "order-1", customer_name: "Shree", level_one_name: "Reiki Level 1 Initiation" };
+  assert.match(levelOneEmailContent(order).text, /Booking reference: order-1/);
+  assert.doesNotMatch(levelOneEmailContent(order).text, /guide-book/);
+  assert.match(levelOneEmailContent({ ...order, guide_book_token: "abc" }).text, /https:\/\/reikishakthi\.com\/guide-book\/abc/);
 });

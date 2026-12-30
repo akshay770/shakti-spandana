@@ -7,16 +7,16 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 
 const port = 34000 + Math.floor(Math.random() * 4000);
-const base = `http://127.0.0.1:${port}`;
+let base = `http://127.0.0.1:${port}`;
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "shakti-test-"));
 const keySecret = "fake-secret";
 let server;
 let cookie = "";
 
-async function call(method, url, body) {
+async function call(method, url, body, headers) {
   const response = await fetch(base + url, {
     method,
-    headers: { "Content-Type": "application/json", cookie },
+    headers: { "Content-Type": "application/json", cookie, ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
   const setCookie = response.headers.get("set-cookie");
@@ -67,6 +67,9 @@ async function startServer(serverPort, name, env) {
       PORT: String(serverPort),
       DB_FILE: path.join(directory, `${name}.sqlite`),
       UPLOADS_DIR: path.join(directory, "uploads"),
+      LANDING_HOST: "localhost",
+      LANDING_DOLLARS: "true",
+      GUIDE_BOOK_FILE: path.join(directory, `${name}-guide-book.pdf`),
       ADMIN_PASSWORD: "test-password",
       SESSION_SECRET: "test-session-secret",
       RAZORPAY_KEY_ID: "rzp_test_abcdef123",
@@ -407,4 +410,119 @@ test("deleting removes a record everywhere but keeps past orders", async () => {
   cookie = "";
   assert.equal((await call("POST", "/api/admin/products/1/delete")).status, 401);
   cookie = signedIn;
+});
+
+test("the Level 1 page sells the guide book with the session and gives it only to paid orders", async (context) => {
+  // Its own server, because the shared one is close to the checkout rate limit by now.
+  const mainBase = base;
+  const other = await startServer(port + 4002, "level-1");
+  base = `http://127.0.0.1:${port + 4002}`;
+  context.after(async () => {
+    base = mainBase;
+    await stopServer(other);
+  });
+  await call("POST", "/api/admin/login", { password: "test-password" });
+  const landing = `http://localhost:${port + 4002}`;
+  assert.match(await (await fetch(`${landing}/?ad=offer-kn`)).text(), /Begin your Reiki journey/);
+  assert.doesNotMatch(await (await fetch(`${base}/`)).text(), /Begin your Reiki journey/, "the main site is unchanged");
+  assert.equal((await fetch(`${base}/landing.js`)).status, 404, "only at its own address");
+  for (const page of ["/admin", "/terms", "/index.js"]) {
+    const response = await fetch(landing + page, { redirect: "manual" });
+    assert.equal(response.headers.get("location"), `https://reikishakthi.com${page}`);
+  }
+  assert.equal((await fetch(`${landing}/site-config.js`)).status, 200);
+  const service = (await upload("POST", "/api/admin/services", {
+    name: "Reiki Level 1 Initiation", description: "Attunement", durationMinutes: 60, price: 2500, active: true,
+  })).body.service;
+  const levelOne = { guideBook: true, ad: "offer-kn" };
+
+  assert.equal((await call("GET", "/api/level-1")).body.guideBookPrice, null, "not offered before the PDF is on the server");
+  assert.equal((await call("POST", "/api/checkout", { customer, levelOne })).status, 409);
+  fs.writeFileSync(path.join(directory, "level-1-guide-book.pdf"), "%PDF-1.7 book");
+  const offer = (await call("GET", "/api/level-1")).body;
+  assert.equal(offer.service.id, service.id);
+  assert.equal(offer.guideBookPrice, 29900);
+  assert.equal(offer.offerPrice, 199900);
+  assert.deepEqual([offer.currency, offer.regularPrice], ["INR", 250000]);
+  assert.equal((await call("GET", "/api/catalog")).body.services.find((item) => item.id === service.id).pricePaise, 250000, "the main site keeps its price");
+  assert.ok(offer.healers.length > 1);
+
+  assert.equal((await call("POST", "/api/checkout", { customer, levelOne, booking: bookingIn(21) })).status, 400, "bought on its own");
+  const order = await call("POST", "/api/checkout", { customer, levelOne });
+  assert.equal(order.status, 201);
+  assert.equal(order.body.amount, 199900 + 29900);
+  const saved = async () => (await call("GET", "/api/admin/orders")).body.orders.find((item) => item.id === order.body.internalOrderId);
+  assert.equal((await saved()).guide_book_path, null, "no link before payment");
+  assert.ok(!JSON.stringify(order.body).includes("guide"));
+
+  const paid = await pay(order.body, "pay_guide");
+  assert.equal(paid.body.status, "paid");
+  const download = await fetch(base + paid.body.guideBookPath);
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get("content-disposition"), /Reiki-Level-1-Guide-Book\.pdf/);
+  assert.equal(await download.text(), "%PDF-1.7 book");
+  assert.equal((await fetch(`${base}/guide-book/wrong`)).status, 404);
+
+  const inAdmin = await saved();
+  assert.deepEqual(inAdmin.items.map((item) => item.name), ["Reiki Level 1 Initiation", "Reiki Level 1 guide book"]);
+  assert.equal(inAdmin.guide_book_path, paid.body.guideBookPath);
+  assert.equal(inAdmin.ad_name, "offer-kn");
+  assert.equal(inAdmin.guide_book_token, undefined);
+
+  const plain = await call("POST", "/api/checkout", { customer, levelOne: { ad: "<b>" } });
+  assert.equal(plain.body.amount, 199900);
+  assert.equal((await pay(plain.body, "pay_plain")).body.guideBookPath, null);
+
+  // Visitors outside India see and pay dollars, decided by the server from their address.
+  const from = (address) => ({ "X-Forwarded-For": address });
+  const america = from("8.8.8.8");
+  const abroad = (await call("GET", "/api/level-1", null, america)).body;
+  assert.deepEqual([abroad.currency, abroad.offerPrice, abroad.regularPrice, abroad.guideBookPrice], ["USD", 1900, null, 400]);
+  assert.equal((await call("GET", "/api/level-1", null, from("81.2.69.142"))).body.currency, "USD", "the UK too");
+  for (const address of ["49.36.0.1", "2409:4000::1", "8.8.8.8, 49.36.0.1", "49.36.0.1, 172.18.0.1", "nonsense"]) {
+    assert.equal((await call("GET", "/api/level-1", null, from(address))).body.currency, "INR", address);
+  }
+  const visitor = { ...customer, phone: "+1 415 555 0100" };
+  assert.equal((await call("POST", "/api/checkout", { customer, levelOne }, america)).status, 400, "the phone needs its country code");
+  assert.equal((await call("POST", "/api/checkout", { customer: visitor, levelOne: { ...levelOne, currency: "INR" } }, america)).status, 409, "never charged in another currency than shown");
+  const dollars = await call("POST", "/api/checkout", { customer: visitor, levelOne: { ...levelOne, currency: "USD" } }, america);
+  assert.deepEqual([dollars.body.amount, dollars.body.currency], [2300, "USD"]);
+  const paidDollars = await pay(dollars.body, "pay_dollars");
+  assert.deepEqual([paidDollars.body.status, paidDollars.body.currency], ["paid", "USD"]);
+  const dollarOrder = (await call("GET", "/api/admin/orders")).body.orders.find((item) => item.id === dollars.body.internalOrderId);
+  assert.deepEqual([dollarOrder.amount_paise, dollarOrder.currency], [2300, "USD"]);
+  const shop = await call("POST", "/api/checkout", { customer, booking: bookingIn(22) }, america);
+  assert.equal(shop.body.currency, "INR", "the main site stays in rupees");
+
+  // The landing page's limit is its own and counts each visitor, so ads can't use up the main site's.
+  const attempt = async (url, address) => (await fetch(`${url}/api/payments/verify`, { method: "POST", headers: from(address) })).status;
+  for (let count = 0; count < 30; count += 1) await attempt(landing, "49.36.0.1");
+  assert.equal(await attempt(landing, "49.36.0.1"), 429);
+  assert.equal(await attempt(landing, "49.36.0.2"), 400, "another visitor");
+  assert.equal(await attempt(base, "49.36.0.1"), 400, "the main site");
+});
+
+test("the landing page shows rupees to everyone while dollars are off", async () => {
+  const child = await startServer(port + 4100, "rupees", { LANDING_DOLLARS: "" });
+  const mainBase = base;
+  const mainCookie = cookie;
+  try {
+    base = `http://127.0.0.1:${port + 4100}`;
+    cookie = "";
+    await call("POST", "/api/admin/login", { password: "test-password" });
+    const fields = { name: "Reiki Level 1 Initiation", description: "Attunement", durationMinutes: 60, price: 1999, days: 1, active: true };
+    const service = (await upload("POST", "/api/admin/services", fields)).body.service;
+    const america = { "X-Forwarded-For": "8.8.8.8" };
+    let offer = (await call("GET", "/api/level-1", null, america)).body;
+    assert.deepEqual([offer.currency, offer.offerPrice, offer.regularPrice], ["INR", 199900, null], "nothing is struck through unless the main site charges more");
+    await upload("PUT", `/api/admin/services/${service.id}`, { ...fields, price: 2500 });
+    offer = (await call("GET", "/api/level-1", null, america)).body;
+    assert.deepEqual([offer.offerPrice, offer.regularPrice], [199900, 250000]);
+    const order = await call("POST", "/api/checkout", { customer, levelOne: { currency: "INR" } }, america);
+    assert.deepEqual([order.body.amount, order.body.currency], [199900, "INR"]);
+  } finally {
+    base = mainBase;
+    cookie = mainCookie;
+    await stopServer(child);
+  }
 });

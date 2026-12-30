@@ -10,10 +10,11 @@ const fsPromises = require("node:fs/promises");
 const path = require("node:path");
 const express = require("express");
 const helmet = require("helmet");
-const { rateLimit } = require("express-rate-limit");
+const { ipKeyGenerator, rateLimit } = require("express-rate-limit");
 const multer = require("multer");
 const sharp = require("sharp");
-const { sendBookingEmail, sendWorkshopEmail } = require("./lib/email");
+const { visitorAddress, visitorCountry } = require("./lib/country");
+const { sendBookingEmail, sendLevelOneEmail, sendWorkshopEmail } = require("./lib/email");
 const db = require("./lib/store");
 const { ALL_TIMES, PACKAGE_TIMES, addDays, availableSlots } = require("./lib/booking-schedule");
 const {
@@ -41,6 +42,19 @@ const publicDirectory = path.join(root, "public");
 const uploadsDirectory = process.env.UPLOADS_DIR ? path.resolve(process.env.UPLOADS_DIR) : path.join(root, "data", "uploads");
 const bookingHoldMinutes = 15;
 const flatShippingPaise = 9900;
+// The paid PDF. It stays outside public/ and uploads/ and is only sent for a paid order.
+const guideBookFile = process.env.GUIDE_BOOK_FILE ? path.resolve(process.env.GUIDE_BOOK_FILE) : path.join(root, "data", "guide-book.pdf");
+const guideBookPricePaise = 29900;
+// Everyone sees rupees unless LANDING_DOLLARS=true. Then visitors outside India pay in US dollars. These are in cents.
+const landingDollars = process.env.LANDING_DOLLARS === "true";
+const levelOneDollarCents = 1900;
+const guideBookDollarCents = 400;
+// The offer price on the Level 1 landing page. The main site keeps charging the price set in Admin.
+const levelOneOfferPaise = 199900;
+// The Reiki Level 1 landing page for ads has its own address and its own folder; the main site does not show it.
+const landingDirectory = path.join(root, "landing");
+const landingHost = (process.env.LANDING_HOST || "app.reikishakthi.com").toLowerCase();
+const siteUrl = (process.env.SITE_URL || "https://reikishakthi.com").replace(/\/+$/, "");
 const allowedCategories = new Set(["crystals", "books", "reiki"]);
 const allowedImageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
 
@@ -343,6 +357,58 @@ function parseAddon(booking, input, healer) {
   return { ...addon, date, startsAt: `${date}T${time}` };
 }
 
+// The Level 1 initiation is found by its name in Admin, for example "Reiki Level 1 Initiation".
+function levelOneService() {
+  return db.prepare("SELECT * FROM services WHERE active = 1 AND days = 1 ORDER BY id").all()
+    .find((service) => /\blevel\s*1\b/i.test(service.name));
+}
+
+function guideBookReady() {
+  return fs.existsSync(guideBookFile);
+}
+
+// What this visitor pays on the landing page, in paise or cents. Rupees, except abroad when dollars are turned on.
+// There is no regular price in dollars to strike through.
+function levelOnePrices(req, service) {
+  if (landingDollars && (visitorCountry(req) || "IN") !== "IN") {
+    return { currency: "USD", offerPrice: levelOneDollarCents, regularPrice: null, guideBookPrice: guideBookDollarCents };
+  }
+  return {
+    currency: "INR",
+    offerPrice: Math.min(service.price_paise, levelOneOfferPaise),
+    regularPrice: service.price_paise > levelOneOfferPaise ? service.price_paise : null,
+    guideBookPrice: guideBookPricePaise,
+  };
+}
+
+// A purchase from the landing page: the Level 1 session, with the guide book if ticked. The time is agreed afterwards.
+function parseLevelOne(input, req, customer) {
+  if (!input) return null;
+  const service = levelOneService();
+  if (!service) throw httpError(400, "Reiki Level 1 is not available right now.");
+  const guideBook = input.guideBook === true;
+  if (guideBook && !guideBookReady()) throw httpError(409, "The guide book is not available right now. Untick it to continue.");
+  const prices = levelOnePrices(req, service);
+  if (input.currency && input.currency !== prices.currency) {
+    throw httpError(409, "The price for your location has changed. Please reload the page to see it.");
+  }
+  if (prices.currency !== "INR" && !customer.phone.startsWith("+")) {
+    throw httpError(400, "Start your phone number with + and your country code, for example +1.");
+  }
+  const guideBookPrice = guideBook ? prices.guideBookPrice : 0;
+  return { name: service.name, guideBook, guideBookPrice, ad: parseAdName(input.ad), currency: prices.currency, price: prices.offerPrice + guideBookPrice };
+}
+
+// Which ad brought the customer, from the landing page address. Only a short plain name is kept.
+function parseAdName(value) {
+  return typeof value === "string" && /^[a-z0-9-]{1,40}$/.test(value) ? value : null;
+}
+
+function guideBookPath(orderId) {
+  const order = db.prepare("SELECT guide_book_token FROM orders WHERE id = ? AND status IN ('paid', 'paid_review')").get(orderId);
+  return order && order.guide_book_token ? `/guide-book/${order.guide_book_token}` : null;
+}
+
 function bookingPricePaise(booking) {
   return booking ? booking.price_paise + (booking.addon ? booking.addon.price_paise : 0) : 0;
 }
@@ -625,11 +691,40 @@ const loginLimiter = rateLimit({
   standardHeaders: "draft-8",
   legacyHeaders: false,
 });
-const checkoutLimiter = rateLimit({
+const mainCheckoutLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 30,
   standardHeaders: "draft-8",
   legacyHeaders: false,
+});
+
+// The landing page has its own limit, counted for each visitor. By connection address, everyone behind the
+// reverse proxy would share one limit, which a busy ad could use up.
+const landingCheckoutLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(visitorAddress(req) || ""),
+  validate: { xForwardedForHeader: false },
+});
+const checkoutLimiter = (req, res, next) =>
+  (req.hostname === landingHost ? landingCheckoutLimiter : mainCheckoutLimiter)(req, res, next);
+
+const landingFiles = express.static(landingDirectory, {
+  maxAge: "1h",
+  setHeaders(res, filePath) {
+    if (filePath.endsWith(".html")) res.setHeader("Cache-Control", "no-cache");
+  },
+});
+// What the landing page shares with the main site. Any other address there goes to the main site.
+const landingShared = /^\/(api\/(?!admin)|images\/|fonts\/|uploads\/|icons\/|guide-book\/|site\.js$|site-config\.js$|favicon\.ico$)/;
+app.use((req, res, next) => {
+  if (req.hostname !== landingHost) return next();
+  return landingFiles(req, res, (error) => {
+    if (error || landingShared.test(req.path)) return next(error);
+    return res.redirect(302, siteUrl + req.path);
+  });
 });
 
 app.get("/logo.png", (req, res) => {
@@ -670,6 +765,28 @@ const policyPages = ["privacy", "terms", "refund", "shipping", "contact", "discl
 for (const page of policyPages) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(publicDirectory, "pages", `${page}.html`)));
 }
+
+app.get("/api/level-1", (req, res) => {
+  const service = levelOneService();
+  const prices = service ? levelOnePrices(req, service) : null;
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json({
+    service: service ? publicService(service) : null,
+    healers: db.prepare("SELECT * FROM healers WHERE active = 1 ORDER BY id").all().map(publicHealer),
+    ...prices,
+    guideBookPrice: prices && guideBookReady() ? prices.guideBookPrice : null,
+    onlinePaymentReady: razorpayReady(),
+  });
+});
+
+// The token is random and is given out only after payment.
+app.get("/guide-book/:token", (req, res) => {
+  const order = db.prepare("SELECT 1 FROM orders WHERE guide_book_token = ? AND status IN ('paid', 'paid_review')").get(req.params.token);
+  if (!order || !guideBookReady()) return res.status(404).type("text").send("This guide book link is not valid. Please contact us for help.");
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  return res.download(guideBookFile, "Reiki-Level-1-Guide-Book.pdf");
+});
 
 app.get("/api/health", (req, res) => res.json({ status: "ok" }));
 
@@ -1128,9 +1245,13 @@ for (const [table, label] of [["products", "Product"], ["services", "Session"], 
 app.get("/api/admin/orders", requireAdmin, (req, res) => {
   const rows = db.prepare("SELECT * FROM orders ORDER BY created_at DESC LIMIT 200").all();
   const getItems = db.prepare("SELECT name, quantity FROM order_items WHERE order_id = ?");
-  const orders = rows.map((order) => ({
+  // The token itself stays here; the link is included only once the order is paid.
+  const orders = rows.map(({ guide_book_token: token, ...order }) => ({
     ...order,
-    items: getItems.all(order.id),
+    guide_book_path: token ? guideBookPath(order.id) : null,
+    items: order.level_one_name
+      ? [{ name: order.level_one_name, quantity: 1 }, ...(order.guide_book_paise ? [{ name: "Reiki Level 1 guide book", quantity: 1 }] : [])]
+      : getItems.all(order.id),
   }));
   const bookings = db.prepare(`
     SELECT b.*, o.customer_name, o.email, o.phone, o.status AS payment_status,
@@ -1253,6 +1374,18 @@ async function deliverWorkshopEmail(orderId) {
   }
 }
 
+async function deliverLevelOneEmail(orderId) {
+  const order = db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId);
+  let status = "sent";
+  try {
+    await sendLevelOneEmail(order);
+  } catch (error) {
+    status = "error";
+    console.error(`Level 1 email failed for order ${orderId}: ${error.message}`);
+  }
+  db.prepare("UPDATE orders SET level_one_email_status = ? WHERE id = ?").run(status, orderId);
+}
+
 // Requests taken before online payment was required can still be approved or rejected here.
 app.post("/api/admin/orders/:id/payment/approve", requireAdmin, async (req, res) => {
   const orderId = requireText(req.params.id, "Order ID", 50);
@@ -1309,10 +1442,14 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     : [];
   const booking = req.body && req.body.booking ? parseManualBooking(req.body.booking) : null;
   const workshop = parseWorkshopBooking(req.body && req.body.workshop);
+  const levelOne = parseLevelOne(req.body && req.body.levelOne, req, customer);
+  // Only the landing page sells in dollars. Its amounts are then in cents.
+  const currency = levelOne ? levelOne.currency : "INR";
   // Lets a customer who closed the payment window try again for the slot they are already holding.
   const previousOrderId = optionalText(req.body && req.body.previousOrderId, "Previous order", 50);
   if (workshop && (items.length || booking)) throw httpError(400, "Book a workshop on its own.");
-  if (!items.length && !booking && !workshop) throw httpError(400, "Add a product or choose a Reiki session.");
+  if (levelOne && (items.length || booking || workshop)) throw httpError(400, "Buy Reiki Level 1 on its own.");
+  if (!items.length && !booking && !workshop && !levelOne) throw httpError(400, "Add a product or choose a Reiki session.");
   const address = items.length ? parseAddress(req.body.address) : null;
   await ensureDeliverable(address);
   const shippingFeePaise = items.length ? flatShippingPaise : 0;
@@ -1320,6 +1457,7 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     items.reduce((total, item) => total + item.price_paise * item.quantity, 0) +
     shippingFeePaise +
     bookingPricePaise(booking) +
+    (levelOne ? levelOne.price : 0) +
     (workshop ? workshop.pricePaise : 0);
   if (amountPaise < 100) throw httpError(400, "The order amount must be at least ₹1.");
 
@@ -1335,6 +1473,7 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
       customer.name,
       customer.email,
       customer.phone,
+      currency,
     );
   } catch (error) {
     if (error.status) throw error;
@@ -1364,8 +1503,9 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     if (workshop) ensureWorkshopSeats(workshop);
     db.prepare(`
       INSERT INTO orders
-        (id, razorpay_order_id, customer_name, email, phone, address_json, amount_paise, shipping_fee_paise, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (id, razorpay_order_id, customer_name, email, phone, address_json, amount_paise, shipping_fee_paise,
+          level_one_name, guide_book_paise, guide_book_token, ad_name, currency, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       internalId,
       providerOrder.id,
@@ -1375,6 +1515,11 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
       address ? JSON.stringify(address) : null,
       amountPaise,
       shippingFeePaise,
+      levelOne ? levelOne.name : null,
+      levelOne ? levelOne.guideBookPrice : 0,
+      levelOne && levelOne.guideBook ? crypto.randomBytes(24).toString("base64url") : null,
+      levelOne ? levelOne.ad : null,
+      currency,
       createdAt,
     );
     const addItem = db.prepare(`
@@ -1422,7 +1567,7 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     orderId: providerOrder.id,
     amount: amountPaise,
     shippingFee: shippingFeePaise,
-    currency: "INR",
+    currency,
     keyId: razorpayKeys().keyId,
     customer,
   });
@@ -1441,13 +1586,14 @@ async function processCapturedPayment(orderId, paymentId) {
       paid: true,
       orderId: order.id,
       amountPaise: order.amount_paise,
+      currency: order.currency,
       status: order.status,
       shipmentStatus: order.shipment_status,
       bookingStatus: (db.prepare("SELECT status FROM bookings WHERE order_id = ?").get(order.id) || {}).status || null,
     };
   }
 
-  await confirmRazorpayPayment(paymentId, orderId, order.amount_paise);
+  await confirmRazorpayPayment(paymentId, orderId, order.amount_paise, order.currency);
   const items = db.prepare("SELECT * FROM order_items WHERE order_id = ?").all(order.id);
   const booking = db.prepare("SELECT * FROM bookings WHERE order_id = ?").get(order.id);
   const workshopBooking = db.prepare("SELECT * FROM workshop_bookings WHERE order_id = ?").get(order.id);
@@ -1510,6 +1656,7 @@ async function processCapturedPayment(orderId, paymentId) {
       paid: true,
       orderId: order.id,
       amountPaise: order.amount_paise,
+      currency: order.currency,
       status: finalized.status,
       shipmentStatus: finalized.shipmentStatus,
       bookingStatus: finalized.bookingStatus,
@@ -1520,6 +1667,7 @@ async function processCapturedPayment(orderId, paymentId) {
     ? await deliverBookingEmail(order.id)
     : null;
   if (workshopBooking) await deliverWorkshopEmail(order.id);
+  if (order.level_one_name) await deliverLevelOneEmail(order.id);
   let shipmentStatus = items.length ? (finalized.hasStock ? "pending" : "needs_review") : "not_required";
   if (items.length && finalized.hasStock) {
     const shipment = await submitShipment(order.id);
@@ -1530,6 +1678,7 @@ async function processCapturedPayment(orderId, paymentId) {
     paid: true,
     orderId: order.id,
     amountPaise: order.amount_paise,
+    currency: order.currency,
     status: finalized.status,
     bookingStatus: booking ? (finalized.bookingAvailable ? "confirmed" : "review") : null,
     bookingEmailStatus: bookingEmail ? bookingEmail.status : null,
@@ -1544,7 +1693,8 @@ app.post("/api/payments/verify", checkoutLimiter, async (req, res) => {
   if (!isValidRazorpaySignature(orderId, paymentId, signature)) {
     throw httpError(400, "Payment signature could not be verified.");
   }
-  res.json(await processCapturedPayment(orderId, paymentId));
+  const result = await processCapturedPayment(orderId, paymentId);
+  res.json({ ...result, guideBookPath: guideBookPath(result.orderId) });
 });
 
 app.use("/api/admin", requireAdmin);
