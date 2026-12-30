@@ -175,3 +175,4 @@ details{interpolate-size:allow-keywords}details::details-content{height:0;overfl
 @media(max-width:420px){main .btn{width:100%}main .buy .btn{margin-left:0}}
 /* On very wide screens the photo keeps its size, so the face and hands both fit. */
 @media(min-width:1900px){.hero>figure{max-width:1000px;width:100%}.hero>figure::after{background:linear-gradient(90deg,var(--brown),#321c1100 26%,#321c1100 74%,var(--brown)),linear-gradient(0deg,var(--brown),#321c1100 40%)}}
+@media(max-width:600px){.card .now{display:grid;justify-items:end}}
