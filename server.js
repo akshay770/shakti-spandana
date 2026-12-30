@@ -1211,12 +1211,16 @@ app.get("/api/admin/orders", requireAdmin, (req, res) => {
   }));
   const bookings = db.prepare(`
     SELECT b.*, o.customer_name, o.email, o.phone, o.status AS payment_status,
-      o.payment_method, o.payment_reference
+      o.payment_method, o.payment_reference, o.guide_book_paise, o.ad_name
     FROM bookings b
     JOIN orders o ON o.id = b.order_id
     ORDER BY b.created_at DESC
     LIMIT 200
-  `).all();
+  `).all().map(({ guide_book_paise: guideBook, ad_name: adName, ...booking }) => ({
+    ...booking,
+    // Admin shows this name, so it also says what came with the landing page order and from which ad.
+    service_name: `${booking.service_name}${guideBook ? " + guide book" : ""}${adName ? ` (ad: ${adName})` : ""}`,
+  }));
   const workshopBookings = db.prepare(`
     SELECT w.*, o.customer_name, o.email, o.phone, o.status AS payment_status
     FROM workshop_bookings w

@@ -463,6 +463,8 @@ test("the Level 1 page sells the guide book with the session and gives it only t
   assert.equal(await download.text(), "%PDF-1.7 book");
   assert.equal((await saved()).guide_book_path, paid.body.guideBookPath);
   assert.equal((await saved()).ad_name, "offer-kn");
+  const adminBooking = (await call("GET", "/api/admin/orders")).body.bookings.find((item) => item.order_id === order.body.internalOrderId);
+  assert.equal(adminBooking.service_name, "Reiki Level 1 Initiation + guide book (ad: offer-kn)");
   assert.equal((await fetch(`${base}/guide-book/wrong`)).status, 404);
 
   const plain = await call("POST", "/api/checkout", { customer, booking: { ...bookingIn(24), serviceId: service.id, healerId: founder.id }, ad: "<b>" });
