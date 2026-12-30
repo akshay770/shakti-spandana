@@ -166,13 +166,9 @@ async function finishPayment(payment) {
       razorpay_signature: payment.razorpay_signature,
     });
     site.track("Purchase", { value: result.amountPaise / 100, currency: result.currency }, result.orderId);
-    $("done-title").textContent = "Thank you, your payment is received";
-    $("done-text").textContent = offer.currency === "USD"
-      ? "Now message us on WhatsApp, or email reikishakthi01@gmail.com, to choose your session time."
-      : "Now message us on WhatsApp to choose your session time.";
-    $("done-time").href = whatsappLink(`Hello, I have paid for the Reiki Level 1 Initiation. I'd like to choose my session time. Booking reference: ${result.orderId}`);
-    $("done-time").hidden = false;
-    $("done-note").textContent = `Booking reference: ${result.orderId}`;
+    $("done-title").textContent = "Your booking is confirmed";
+    $("done-text").textContent = `Thank you, we have received your payment of ${money(result.amountPaise)} for the Reiki Level 1 Initiation. Our team will contact you on ${$("phone").value.trim()} or ${$("email").value.trim()} to agree your session time.${result.guideBookPath ? " Please download your guide book now and keep it." : ""}`;
+    $("done-note").textContent = `Booking reference: ${result.orderId}. Please take a screenshot of this page to keep it.`;
     if (result.guideBookPath) {
       $("done-guide").href = result.guideBookPath;
       $("done-guide").hidden = false;
