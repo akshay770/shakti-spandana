@@ -3,6 +3,7 @@
 const modulePath = require.resolve("razorpay");
 let orderCount = 0;
 const paidEarly = new Map();
+const currencies = new Map();
 
 class FakeRazorpay {
   constructor({ key_secret: secret }) {
@@ -11,8 +12,9 @@ class FakeRazorpay {
         if (secret !== "fake-secret") throw { statusCode: 401, error: { description: "Authentication failed" } };
         return { items: [] };
       },
-      create: async ({ amount, notes }) => {
+      create: async ({ amount, currency, notes }) => {
         const id = `order_fake${(orderCount += 1)}`;
+        currencies.set(id, currency);
         if (notes.customer_name === "Closed Early") {
           paidEarly.set(id, [{ id: `pay_early__${id}__${amount}`, status: "captured" }]);
         }
@@ -23,7 +25,7 @@ class FakeRazorpay {
     this.payments = {
       fetch: async (id) => {
         const [, orderId, amount] = id.split("__");
-        return { id, order_id: orderId, amount: Number(amount), status: "captured" };
+        return { id, order_id: orderId, amount: Number(amount), currency: currencies.get(orderId), status: "captured" };
       },
     };
   }

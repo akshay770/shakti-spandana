@@ -13,10 +13,10 @@ const keySecret = "fake-secret";
 let server;
 let cookie = "";
 
-async function call(method, url, body) {
+async function call(method, url, body, headers) {
   const response = await fetch(base + url, {
     method,
-    headers: { "Content-Type": "application/json", cookie },
+    headers: { "Content-Type": "application/json", cookie, ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
   const setCookie = response.headers.get("set-cookie");
@@ -435,13 +435,14 @@ test("the Level 1 page sells the guide book with the session and gives it only t
   })).body.service;
   const levelOne = { guideBook: true, ad: "offer-kn" };
 
-  assert.equal((await call("GET", "/api/level-1")).body.guideBookPricePaise, null, "not offered before the PDF is on the server");
+  assert.equal((await call("GET", "/api/level-1")).body.guideBookPrice, null, "not offered before the PDF is on the server");
   assert.equal((await call("POST", "/api/checkout", { customer, levelOne })).status, 409);
   fs.writeFileSync(path.join(directory, "level-1-guide-book.pdf"), "%PDF-1.7 book");
   const offer = (await call("GET", "/api/level-1")).body;
   assert.equal(offer.service.id, service.id);
-  assert.equal(offer.guideBookPricePaise, 29900);
-  assert.equal(offer.offerPricePaise, 159900);
+  assert.equal(offer.guideBookPrice, 29900);
+  assert.equal(offer.offerPrice, 159900);
+  assert.deepEqual([offer.currency, offer.regularPrice], ["INR", 199900]);
   assert.equal((await call("GET", "/api/catalog")).body.services.find((item) => item.id === service.id).pricePaise, 199900, "the main site keeps its price");
   assert.ok(offer.healers.length > 1);
 
@@ -470,4 +471,25 @@ test("the Level 1 page sells the guide book with the session and gives it only t
   const plain = await call("POST", "/api/checkout", { customer, levelOne: { ad: "<b>" } });
   assert.equal(plain.body.amount, 159900);
   assert.equal((await pay(plain.body, "pay_plain")).body.guideBookPath, null);
+
+  // Visitors outside India see and pay dollars, decided by the server from their address.
+  const from = (address) => ({ "X-Forwarded-For": address });
+  const america = from("8.8.8.8");
+  const abroad = (await call("GET", "/api/level-1", null, america)).body;
+  assert.deepEqual([abroad.currency, abroad.offerPrice, abroad.regularPrice, abroad.guideBookPrice], ["USD", 1900, null, 400]);
+  assert.equal((await call("GET", "/api/level-1", null, from("81.2.69.142"))).body.currency, "USD", "the UK too");
+  for (const address of ["49.36.0.1", "2409:4000::1", "8.8.8.8, 49.36.0.1", "49.36.0.1, 172.18.0.1", "nonsense"]) {
+    assert.equal((await call("GET", "/api/level-1", null, from(address))).body.currency, "INR", address);
+  }
+  const visitor = { ...customer, phone: "+1 415 555 0100" };
+  assert.equal((await call("POST", "/api/checkout", { customer, levelOne }, america)).status, 400, "the phone needs its country code");
+  assert.equal((await call("POST", "/api/checkout", { customer: visitor, levelOne: { ...levelOne, currency: "INR" } }, america)).status, 409, "never charged in another currency than shown");
+  const dollars = await call("POST", "/api/checkout", { customer: visitor, levelOne: { ...levelOne, currency: "USD" } }, america);
+  assert.deepEqual([dollars.body.amount, dollars.body.currency], [2300, "USD"]);
+  const paidDollars = await pay(dollars.body, "pay_dollars");
+  assert.deepEqual([paidDollars.body.status, paidDollars.body.currency], ["paid", "USD"]);
+  const dollarOrder = (await call("GET", "/api/admin/orders")).body.orders.find((item) => item.id === dollars.body.internalOrderId);
+  assert.deepEqual([dollarOrder.amount_paise, dollarOrder.currency], [2300, "USD"]);
+  const shop = await call("POST", "/api/checkout", { customer, booking: bookingIn(22) }, america);
+  assert.equal(shop.body.currency, "INR", "the main site stays in rupees");
 });

@@ -20,7 +20,8 @@ const ADS = {
 };
 
 const $ = (id) => document.getElementById(id);
-const rupees = (paise) => `₹${(paise / 100).toLocaleString("en-IN")}`;
+// Prices come from the server in paise or cents: rupees in India, dollars elsewhere.
+const money = (amount) => (offer.currency === "USD" ? `$${(amount / 100).toLocaleString("en-US")}` : `₹${(amount / 100).toLocaleString("en-IN")}`);
 const site = window.shaktiSite || { track() {} };
 const adParam = new URLSearchParams(window.location.search).get("ad") || "";
 const ad = Object.hasOwn(ADS, adParam) ? adParam : "";
@@ -38,7 +39,7 @@ if (ad) {
 }
 
 function total() {
-  return offer.offerPricePaise + ($("guide").checked ? offer.guideBookPricePaise : 0);
+  return offer.offerPrice + ($("guide").checked ? offer.guideBookPrice : 0);
 }
 
 let shownTotal = 0;
@@ -53,11 +54,11 @@ function renderTotal() {
   const step = (now) => {
     const part = calm.matches ? 1 : Math.min((now - start) / 500, 1);
     const value = Math.round((from + (to - from) * (1 - (1 - part) ** 3)) / 100) * 100;
-    $("total").textContent = $("bar-total").textContent = rupees(part < 1 ? value : to);
+    $("total").textContent = $("bar-total").textContent = money(part < 1 ? value : to);
     if (part < 1) totalFrame = requestAnimationFrame(step);
   };
   step(start);
-  $("pay").textContent = `Buy now for ${rupees(total())}`;
+  $("pay").textContent = `Buy now for ${money(total())}`;
 }
 
 function whatsappLink(message) {
@@ -80,7 +81,7 @@ function renderHealers(healers) {
       if (value) text.append(Object.assign(document.createElement(tag), { textContent: value }));
     }
     const photo = document.createElement("figure");
-    photo.append(Object.assign(new Image(), { src: healer.imagePath || "/hero.webp", alt: "", loading: "lazy" }));
+    photo.append(Object.assign(new Image(), { src: healer.imagePath || "/lotus.webp", alt: "", loading: "lazy" }));
     card.append(photo, text);
     return card;
   }));
@@ -118,7 +119,7 @@ async function startPayment(event) {
     await loadRazorpay();
     const order = await post("/api/checkout", {
       customer: { name: $("name").value, email: $("email").value, phone: $("phone").value },
-      levelOne: { guideBook: $("guide").checked, ad },
+      levelOne: { guideBook: $("guide").checked, ad, currency: offer.currency },
     });
     let paid = false;
     const payment = new window.Razorpay({
@@ -161,9 +162,11 @@ async function finishPayment(payment) {
       razorpay_payment_id: payment.razorpay_payment_id,
       razorpay_signature: payment.razorpay_signature,
     });
-    site.track("Purchase", { value: result.amountPaise / 100, currency: "INR" }, result.orderId);
+    site.track("Purchase", { value: result.amountPaise / 100, currency: result.currency }, result.orderId);
     $("done-title").textContent = "Thank you, your payment is received";
-    $("done-text").textContent = "Now message us on WhatsApp to choose your session time.";
+    $("done-text").textContent = offer.currency === "USD"
+      ? "Now message us on WhatsApp, or email reikishakthi01@gmail.com, to choose your session time."
+      : "Now message us on WhatsApp to choose your session time.";
     $("done-time").href = whatsappLink(`Hello, I have paid for the Reiki Level 1 Initiation. I'd like to choose my session time. Booking reference: ${result.orderId}`);
     $("done-time").hidden = false;
     $("done-note").textContent = `Booking reference: ${result.orderId}`;
@@ -190,12 +193,17 @@ async function start() {
   const { service } = offer;
   renderHealers(offer.healers);
   if (service) {
-    for (const element of document.querySelectorAll("[data-price]")) element.textContent = rupees(offer.offerPricePaise);
+    for (const element of document.querySelectorAll("[data-price]")) element.textContent = money(offer.offerPrice);
     for (const element of document.querySelectorAll("[data-was]")) {
-      element.textContent = rupees(service.pricePaise);
-      element.parentElement.hidden = service.pricePaise <= offer.offerPricePaise;
+      if (offer.regularPrice) element.textContent = money(offer.regularPrice);
+      element.parentElement.hidden = !offer.regularPrice;
     }
-    $("bar-total").textContent = rupees(offer.offerPricePaise);
+    $("bar-total").textContent = money(offer.offerPrice);
+    if (offer.currency !== "INR") {
+      for (const element of document.querySelectorAll("[data-abroad]")) element.textContent = element.dataset.abroad;
+      $("phone").placeholder = "+1 555 123 4567";
+    }
+    document.body.classList.remove("pricing");
   }
   if (!service || !offer.onlinePaymentReady) {
     showWhatsapp();
@@ -203,8 +211,8 @@ async function start() {
   }
   $("service-name").textContent = service.name;
   $("service-length").textContent = `${service.durationMinutes} minutes`;
-  $("guide-field").hidden = !offer.guideBookPricePaise;
-  $("guide-price").textContent = rupees(offer.guideBookPricePaise || 0);
+  $("guide-field").hidden = !offer.guideBookPrice;
+  $("guide-price").textContent = money(offer.guideBookPrice || 0);
   renderTotal();
   $("guide").addEventListener("change", renderTotal);
   $("form").addEventListener("submit", startPayment);

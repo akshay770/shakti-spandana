@@ -24,7 +24,7 @@
   }
 
   // Sections drift in once as they are reached.
-  const drifting = document.querySelectorAll("main h2, .chips, .answer, .lead, .covers li, .body-map, .steps li, .tilt, blockquote, #healer-list, .card, details");
+  const drifting = document.querySelectorAll("main h2, .chips, .answer, .lead, .covers li, .body-map, .steps li, .photo, .tilt, blockquote, #healer-list, .card, details");
   const drift = new IntersectionObserver((entries) => {
     for (const { isIntersecting, target } of entries) {
       if (!isIntersecting) continue;
@@ -65,9 +65,10 @@
     canvas.height = height * scale;
     paint.setTransform(scale, 0, 0, scale, 0, 0);
     // Where the light between the hands falls once the photo is cropped to fit.
-    const zoom = Math.max((width * 1.08) / 993, (height * 1.08) / 579);
-    hands.x = width / 2 - 0.012 * 993 * zoom;
-    hands.y = height * -0.04 + (height * 1.08 - 579 * zoom) * 0.45 + 0.5 * 579 * zoom;
+    // The photo is 1536 by 1024, the light is at 1022, 635, and the crop matches object-position in landing.css.
+    const zoom = Math.max((width * 1.08) / 1536, (height * 1.08) / 1024);
+    hands.x = width * -0.04 + (width * 1.08 - 1536 * zoom) * 0.95 + 1022 * zoom;
+    hands.y = height * -0.04 + (height * 1.08 - 1024 * zoom) * 0.3 + 635 * zoom;
     scene.style.setProperty("--hx", `${hands.x}px`);
     scene.style.setProperty("--hy", `${hands.y}px`);
   }).observe(scene);
@@ -84,7 +85,7 @@
     sparks.forEach((item, index) => {
       item.life += item.speed;
       if (item.life >= 1) sparks[index] = item = spark();
-      const rise = item.life * height * 0.62;
+      const rise = item.life * height * 0.42;
       let x = hands.x + item.x + item.spread * rise * 0.55 + Math.sin(now / 900 + item.sway) * 12;
       let y = hands.y + item.y - rise;
       x += (pointer.x - x) * pointer.pull * item.life * 0.5;
@@ -102,21 +103,12 @@
   });
 
   // The breathing lotus.
-  const angles = [-78, 78, -58, 58, -39, 39, -20, 20, 0];
-  const petals = angles.map((angle, index) => {
-    const petal = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    petal.setAttribute("d", "M0 20C-42-18-34-92 0-138C34-92 42-18 0 20Z");
-    petal.setAttribute("fill", "url(#p)");
-    petal.setAttribute("opacity", String(0.62 + index * 0.045));
-    $("petals").append(petal);
-    return petal;
-  });
   function bloom(open, seconds) {
-    $("lotus").style.setProperty("--t", `${seconds}s`);
-    $("lotus").style.setProperty("--s", String(0.55 + open * 0.6));
-    petals.forEach((petal, index) => {
-      petal.style.transform = `rotate(${angles[index] * (0.22 + open * 0.78)}deg) scale(${0.8 + open * 0.2})`;
-    });
+    const { style } = $("lotus");
+    style.setProperty("--t", `${seconds}s`);
+    style.setProperty("--s", String(0.55 + open * 0.6));
+    style.setProperty("--open", String(0.72 + open * 0.28));
+    style.setProperty("--lit", String(0.72 + open * 0.38));
   }
   bloom(0.55, 0);
   const wait = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
@@ -160,41 +152,16 @@
     return chip;
   }));
 
-  // Hand positions: the arms glide to the chosen place, and move on by themselves until someone chooses.
-  // Each is [elbow distance from the middle, elbow height, hand height, hand angle].
-  const places = [
-    ["Eyes and forehead", [104, 226, 98, -62]], ["Heart", [108, 306, 228, -24]],
-    ["Upper belly", [110, 322, 290, -8]], ["Lower belly", [108, 330, 352, 14]],
-  ];
-  let pose = places[1][1];
-  let moving = 0;
-  function drawPose([reach, elbow, hand, angle]) {
-    const tilt = (angle * Math.PI) / 180;
-    const wrist = [30 + 24 * Math.cos(tilt), hand - 24 * Math.sin(tilt)];
-    for (const [side, sign] of [["l", -1], ["r", 1]]) {
-      $(`arm-${side}`).setAttribute("d", `M${190 + sign * 62} 212L${190 + sign * reach} ${elbow}L${190 + sign * (wrist[0] + 8)} ${wrist[1] + 3}`);
-      $(`hand-${side}`).setAttribute("transform", `translate(${190 + sign * 30} ${hand}) scale(${-sign} 1) rotate(${angle})`);
-    }
-    $("spot").setAttribute("cy", hand);
-  }
-  function glideTo(target) {
-    const from = pose;
-    const start = performance.now();
-    cancelAnimationFrame(moving);
-    const step = (now) => {
-      const part = calm.matches ? 1 : Math.min(Math.max(now - start, 0) / 1100, 1);
-      const ease = part < 0.5 ? 4 * part ** 3 : 1 - (2 - 2 * part) ** 3 / 2;
-      pose = from.map((value, index) => value + (target[index] - value) * ease);
-      drawPose(pose);
-      if (part < 1) moving = requestAnimationFrame(step);
-    };
-    step(start);
-  }
-  const buttons = places.map(([label, target]) => {
+  // Hand postures: the pictures fade from one to the next by themselves until someone chooses.
+  // Each is [name, height of the hands in its picture].
+  const places = [["Eyes", "15%"], ["Heart", "57%"], ["Solar plexus", "76%"], ["Hara", "88%"]];
+  const pictures = $("postures").querySelectorAll("img");
+  const buttons = places.map(([label, height], index) => {
     const button = Object.assign(document.createElement("button"), { type: "button", textContent: label });
     button.select = () => {
       for (const other of buttons) other.setAttribute("aria-pressed", String(other === button));
-      glideTo(target);
+      pictures.forEach((picture, other) => picture.classList.toggle("on", other === index));
+      $("postures").style.setProperty("--at", height);
     };
     button.addEventListener("click", () => {
       chosen = true;
@@ -207,7 +174,6 @@
   let changed = 0;
   $("spots").append(...buttons);
   buttons.forEach((button, index) => button.setAttribute("aria-pressed", String(index === 1)));
-  drawPose(pose);
   whileVisible($("spots"), (now) => {
     if (!changed) changed = now;
     if (chosen || now - changed < 3200) return;
