@@ -11,17 +11,20 @@
 <meta property="og:description" content="Live online attunement with guidance on self-practice and hand positions, in Kannada or English.">
 <meta property="og:image" content="https://app.reikishakthi.com/hero.webp">
 <link rel="icon" href="/icons/favicon.ico?v=3" sizes="any">
-<link rel="stylesheet" href="/landing.css?v=1">
+<link rel="stylesheet" href="/landing.css?v=2">
 <script src="/site-config.js" defer></script>
 <script src="/site.js?v=1" defer></script>
-<script src="/landing.js?v=1" defer></script>
+<script src="/landing.js?v=2" defer></script>
+<script src="/motion.js?v=1" defer></script>
 </head>
 <body>
+<div class="thread" aria-hidden="true"></div>
 
 <header>
 <nav><b>Shakti Spandana</b><a href="https://reikishakthi.com/">Explore our main site</a></nav>
 <div class="hero">
-<figure role="img" aria-label="Two open hands with a soft golden light between them, beside crystals, a candle and a singing bowl"></figure>
+<figure id="scene"><img src="/hero.webp" width="993" height="579" fetchpriority="high" alt="Two open hands with a soft golden light between them, beside crystals, a candle and a singing bowl">
+<div class="light" aria-hidden="true"><i></i><i></i><i></i></div><canvas id="sparks" aria-hidden="true"></canvas></figure>
 <div>
 <h1 id="headline">Begin your Reiki journey from home</h1>
 <p class="lead" id="lead">Receive your Reiki Level 1 attunement in a live online session, with guidance on self-practice and hand positions.</p>
@@ -31,14 +34,17 @@
 </header>
 
 <main>
+<section class="band breathe" id="breathe"><div class="in two">
+<div class="lotus" id="lotus"><div class="halo"></div><svg aria-hidden="true" viewBox="-160 -190 320 250"><defs><linearGradient id="p" x1="0" y1="1" x2="0" y2="0"><stop stop-color="#f7b43c"/><stop offset=".55" stop-color="#f3a17c"/><stop offset="1" stop-color="#ffe3cf"/></linearGradient></defs><g id="petals"></g><ellipse cx="0" cy="22" rx="118" ry="9" fill="#180c06" opacity=".5"/></svg><p class="phase" id="phase" role="status"></p></div>
+<div class="stack"><h2>Take three slow breaths with us</h2>
+<p class="lead">Reiki practice begins with stillness. Rest your hands in your lap and follow the lotus.</p>
+<button class="btn" id="breath-start" type="button">Begin</button></div>
+</div></section>
+
 <section class="band gold"><div class="in">
-<h2>Is this for you?</h2>
-<div class="three">
-<div><h3>If you want to</h3><ul><li>Learn Reiki for yourself, from the first step</li><li>Make a little quiet time part of your day</li><li>Learn in the language you are at ease in</li></ul></div>
-<div><h3>But you don’t want to</h3><ul><li>Travel to a class or give up a weekend</li><li>Piece it together from random videos</li><li>Sit through a long course before you begin</li></ul></div>
-<div><h3>And you’re not sure</h3><ul><li>What an attunement is</li><li>Where to place your hands</li><li>How to practise alone afterwards</li></ul></div>
-</div>
-<a class="btn" href="#book">Yes, I want to begin</a>
+<h2>Tap what sounds like you</h2>
+<div class="chips" id="chips"></div>
+<div class="answer"><p id="answer" role="status">Choose as many as you like.</p><a class="btn" href="#book">Yes, I want to begin</a></div>
 </div></section>
 
 <section class="band"><div class="in two">
@@ -48,28 +54,32 @@
 <li><h3>Hand positions</h3><p>Where to rest your hands on your own body, and how to move from one position to the next.</p></li>
 <li><h3>Self-practice</h3><p>Guidance on practising by yourself, so you know what to do when the call ends.</p></li>
 </ul></div>
-<figure><svg viewBox="0 0 520 500" role="img" aria-label="A seated figure with four resting places for the hands: eyes and forehead, heart, upper belly and lower belly">
-<defs><radialGradient id="g"><stop stop-color="#ffe9b8"/><stop offset=".35" stop-color="#f7b43c" stop-opacity=".75"/><stop offset="1" stop-color="#f7b43c" stop-opacity="0"/></radialGradient>
-<radialGradient id="h"><stop stop-color="#8a5227"/><stop offset="1" stop-color="#23130b"/></radialGradient></defs>
-<circle cx="190" cy="235" r="235" fill="url(#h)"/>
-<ellipse cx="190" cy="452" rx="176" ry="20" fill="#180c06"/>
+<div class="body-map">
+<svg viewBox="0 0 380 480" role="img" aria-label="A seated figure resting both hands on the chosen position">
+<defs><radialGradient id="g"><stop stop-color="#fff0c9"/><stop offset=".35" stop-color="#f7b43c" stop-opacity=".8"/><stop offset="1" stop-color="#f7b43c" stop-opacity="0"/></radialGradient>
+<radialGradient id="h"><stop stop-color="#8a5227"/><stop offset="1" stop-color="#23130b" stop-opacity="0"/></radialGradient></defs>
+<circle class="aura" cx="190" cy="235" r="190" fill="url(#h)"/>
+<ellipse cx="190" cy="456" rx="172" ry="16" fill="#180c06"/>
 <path d="M190 392c-70-6-150 6-164 34-8 18 16 28 50 28h228c34 0 58-10 50-28-14-28-94-40-164-34z" fill="#c98d5c"/>
 <path d="M190 418c-42 0-84 8-112 24 40 14 184 14 224 0-28-16-70-24-112-24z" fill="#a96d40"/>
-<path d="M168 150h44v34c30 8 62 14 72 42 12 40 26 92 38 150 4 18-20 24-28 8l-42-96c0 40 4 76 14 120H114c10-44 14-80 14-120l-42 96c-8 16-32 10-28-8 12-58 26-110 38-150 10-28 42-34 72-42z" fill="#f0dfc8"/>
-<path d="M212 184c30 8 62 14 72 42 12 40 26 92 38 150 4 18-20 24-28 8l-42-96c0 40 4 76 14 120h-46c10-70 14-150-8-224z" fill="#d9bf9f"/>
-<path d="M168 140h44v40c-10 14-34 14-44 0z" fill="#b97b4b"/>
+<path d="M168 178c-28 8-48 14-54 34-4 60 10 130 0 208 40 10 112 10 152 0-10-78 4-148 0-208-6-20-26-26-54-34z" fill="#f0dfc8"/>
+<path d="M212 178c28 8 48 14 54 34 4 60-10 130 0 208-18 5-34 7-52 7 12-90 14-170-2-249z" fill="#dcc3a3"/>
+<path d="M168 140h44v42c-10 14-34 14-44 0z" fill="#b97b4b"/>
 <ellipse cx="190" cy="106" rx="41" ry="51" fill="#d79c6b"/>
 <path d="M146 112c-8-52 14-76 44-76s52 24 44 76c-4-22-16-36-44-38-28 2-40 16-44 38z" fill="#2a1505"/><circle cx="190" cy="30" r="19" fill="#2a1505"/>
 <path d="M165 110q9 6 17 0M198 110q9 6 17 0M179 133q11 7 22 0" fill="none" stroke="#6b3a1c" stroke-width="2.5" stroke-linecap="round"/>
-<g fill="url(#g)"><circle cx="190" cy="96" r="38"/><circle cx="190" cy="226" r="42"/><circle cx="190" cy="290" r="42"/><circle cx="190" cy="356" r="42"/></g>
-<g stroke="#ffdc93" stroke-width="2"><path d="M214 96H352M214 226H352M214 290H352M214 356H352"/></g>
-<text x="362" y="102">Eyes and forehead</text><text x="362" y="232">Heart</text><text x="362" y="296">Upper belly</text><text x="362" y="362">Lower belly</text>
-</svg><figcaption class="note">Four commonly taught self-practice positions. Your practitioner will show you theirs on the call.</figcaption></figure>
+<circle id="spot" class="pulse" cx="190" cy="228" r="62" fill="url(#g)"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="35"><path id="arm-l" stroke="#e8d3b6" d="M130 212L84 306L150 240"/><path id="arm-r" stroke="#cfb390" d="M250 212L296 306L230 240"/></g>
+<g id="hand-l" transform="translate(160 230) rotate(-24)"><path d="M-22-9C-8-15 18-14 31-6c5 4 3 9-3 9 5 3 1 8-5 8C10 14-10 13-22 9z" fill="#d79c6b"/></g>
+<g id="hand-r" transform="translate(220 230) scale(-1 1) rotate(-24)"><path d="M-22-9C-8-15 18-14 31-6c5 4 3 9-3 9 5 3 1 8-5 8C10 14-10 13-22 9z" fill="#c98d5c"/></g>
+</svg>
+<div class="spots" id="spots" role="group" aria-label="Hand positions"></div>
+<p class="note">Four commonly taught self-practice positions. Your practitioner will show you theirs on the call.</p></div>
 </div></section>
 
 <section class="band brown"><div class="in">
 <h2>How it works</h2>
-<ol class="steps">
+<ol class="steps" id="steps">
 <li><h3>Buy online</h3><p>Pay securely through Razorpay. Add the guide book if you want it.</p></li>
 <li><h3>Choose your time</h3><p>Message us on WhatsApp after you pay, and we’ll agree a time that suits you.</p></li>
 <li><h3>Join from home</h3><p>Meet on Google Meet, Zoom or a WhatsApp call. A quiet corner and an internet connection are enough.</p></li>
@@ -83,8 +93,8 @@
 </div></section>
 
 <section class="band brown" id="healers" hidden><div class="in">
-<h2>Our healers</h2>
-<div class="healers" id="healer-list"></div>
+<div class="head"><h2>Our healers</h2><div class="arrows"><button type="button" id="prev" aria-label="Previous healer">‹</button><button type="button" id="next" aria-label="Next healer">›</button></div></div>
+<div class="healers" id="healer-list" tabindex="0" role="group" aria-label="Our healers"></div>
 </div></section>
 
 <section class="band" id="book"><div class="in two" style="align-items:start">

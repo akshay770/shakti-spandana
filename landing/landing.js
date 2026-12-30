@@ -24,6 +24,7 @@ const rupees = (paise) => `₹${(paise / 100).toLocaleString("en-IN")}`;
 const site = window.shaktiSite || { track() {} };
 const adParam = new URLSearchParams(window.location.search).get("ad") || "";
 const ad = Object.hasOwn(ADS, adParam) ? adParam : "";
+const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 let offer = null;
 
 if (ad) {
@@ -40,8 +41,22 @@ function total() {
   return offer.service.pricePaise + ($("guide").checked ? offer.guideBookPricePaise : 0);
 }
 
+let shownTotal = 0;
+let totalFrame = 0;
 function renderTotal() {
-  $("total").textContent = $("bar-total").textContent = rupees(total());
+  // The total counts up or down to its new value; the button always shows the exact amount.
+  const from = shownTotal || total();
+  const to = total();
+  const start = performance.now();
+  shownTotal = to;
+  cancelAnimationFrame(totalFrame);
+  const step = (now) => {
+    const part = calm.matches ? 1 : Math.min((now - start) / 500, 1);
+    const value = Math.round((from + (to - from) * (1 - (1 - part) ** 3)) / 100) * 100;
+    $("total").textContent = $("bar-total").textContent = rupees(part < 1 ? value : to);
+    if (part < 1) totalFrame = requestAnimationFrame(step);
+  };
+  step(start);
   $("pay").textContent = `Buy now for ${rupees(total())}`;
 }
 
@@ -60,12 +75,16 @@ function renderHealers(healers) {
   $("healer-list").replaceChildren(...healers.map((healer) => {
     const card = document.createElement("article");
     const text = document.createElement("div");
-    for (const [tag, value] of [["h3", healer.name], ["strong", healer.title], ["p", healer.bio]]) {
+    const title = healer.title.replace(/\s*,\s*/g, ", ");
+    for (const [tag, value] of [["h3", healer.name], ["strong", title], ["p", healer.bio]]) {
       if (value) text.append(Object.assign(document.createElement(tag), { textContent: value }));
     }
-    card.append(Object.assign(new Image(), { src: healer.imagePath || "/hero.webp", alt: "", loading: "lazy" }), text);
+    const photo = document.createElement("figure");
+    photo.append(Object.assign(new Image(), { src: healer.imagePath || "/hero.webp", alt: "", loading: "lazy" }));
+    card.append(photo, text);
     return card;
   }));
+  $("healer-list").classList.toggle("fits", healers.length <= 4);
   $("healers").hidden = !healers.length;
 }
 
@@ -173,12 +192,6 @@ async function start() {
   if (service) {
     for (const element of document.querySelectorAll("[data-price]")) element.textContent = rupees(service.pricePaise);
     $("bar-total").textContent = rupees(service.pricePaise);
-    if (service.imagePath) {
-      // The session's own photo from Admin, once it has loaded.
-      const photo = new Image();
-      photo.onload = () => { document.querySelector(".hero > figure").style.backgroundImage = `url("${encodeURI(service.imagePath)}")`; };
-      photo.src = service.imagePath;
-    }
   }
   if (!service || !offer.onlinePaymentReady) {
     showWhatsapp();
