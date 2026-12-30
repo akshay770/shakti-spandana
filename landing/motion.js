@@ -216,13 +216,13 @@
     buttons[place].select();
   });
 
-  // The deeksha card: the first badge is stamped when the card is reached, or again on request.
-  const card = $("deeksha-card");
+  // The Reiki Journey card: the first badge is stamped when the card is reached, or again on request.
+  const card = $("journey-card");
   const stamp = () => {
     card.classList.remove("waiting", "stamped");
     void card.offsetWidth; // Restarts the animation.
     card.classList.add("stamped");
-    $("stamp").textContent = "Your first badge is on";
+    $("stamp").textContent = "Your Reiki Level 1 badge is on";
   };
   card.classList.add("waiting");
   $("stamp").addEventListener("click", stamp);

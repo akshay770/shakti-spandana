@@ -146,17 +146,18 @@ details{interpolate-size:allow-keywords}details::details-content{height:0;overfl
 .was s{text-decoration-thickness:2px}.now{white-space:nowrap}.card .now strong{font-size:22px;color:#2a1505}
 .buy{gap:12px 14px}.buy .btn{margin-left:8px}@media(max-width:420px){.buy .btn{margin-left:0}}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-/* deeksha card */
+/* Reiki Journey card */
 .cream{background:var(--cream);color:#4a2e1c}.cream h2{color:#2a1505}.cream .btn{background:#2a1505;color:var(--cream)}.cream .btn:hover{background:#55301a}.cream :focus-visible{outline-color:#8a4a00}
 .tilt{perspective:1100px}
-.deeksha{background:radial-gradient(120% 140% at 15% 0,#8d3b4d,#5a1f33 48%,#35101f);color:#ffe9c4;border-radius:22px;padding:clamp(18px,3vw,30px);box-shadow:0 26px 50px #35101f55,inset 0 0 0 1.5px #f7b43c88;transform:rotateX(var(--rx,4deg)) rotateY(var(--ry,-8deg));transition:transform .6s cubic-bezier(.2,.7,.2,1)}
-.deeksha .row{font-size:18px}.deeksha b{font-size:21px;color:#fff}
-.deeksha ol{list-style:none;margin-top:22px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:clamp(6px,1.2vw,12px)}
-.deeksha li{position:relative;aspect-ratio:1;border:1.5px dashed #f7b43c99;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:clamp(14px,1.6vw,18px)}
-.badge{position:absolute;inset:-4%;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 35% 28%,#ffe9b0,#f7b43c 55%,#c67d12);box-shadow:0 4px 12px #0007,inset 0 0 0 2px #fff3cf}
+.journey{background:radial-gradient(120% 140% at 15% 0,#8d3b4d,#5a1f33 48%,#35101f);color:#ffe9c4;border-radius:22px;padding:clamp(18px,3vw,30px);box-shadow:0 26px 50px #35101f55,inset 0 0 0 1.5px #f7b43c88;transform:rotateX(var(--rx,4deg)) rotateY(var(--ry,-8deg));transition:transform .6s cubic-bezier(.2,.7,.2,1)}
+.journey .row{font-size:18px}.journey b{font-size:21px;color:#fff}
+.journey ol{list-style:none;margin-top:22px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:clamp(6px,1.2vw,12px)}
+.journey li{position:relative;aspect-ratio:1;border:1.5px dashed #f7b43c99;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:clamp(14px,1.6vw,18px)}
+.journey .first{grid-column:span 2;aspect-ratio:auto;border-radius:99px;border-style:solid;grid-template-columns:1fr 1fr;gap:8px;line-height:1.2;color:#fff}
+.badge{position:relative;width:100%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 35% 28%,#ffe9b0,#f7b43c 55%,#c67d12);box-shadow:0 4px 12px #0007,inset 0 0 0 2px #fff3cf}
 .badge svg{width:70%}.badge path{fill:#7a2a3c;stroke:#ffe9b0;stroke-width:1.2}
 .stamped .badge{animation:stamp .8s cubic-bezier(.3,1.5,.5,1) both}
-.stamped .first::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid #ffdc93;animation:burst .9s .3s ease-out both}
+.stamped .badge::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid #ffdc93;animation:burst .9s .3s ease-out both}
 @keyframes stamp{0%{transform:scale(3.2) rotate(-50deg);opacity:0}55%{opacity:1}100%{transform:none}}
 @keyframes burst{from{transform:scale(1);opacity:1}to{transform:scale(2.4);opacity:0}}
 .motion .waiting .badge{opacity:0}
