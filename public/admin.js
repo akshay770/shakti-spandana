@@ -141,6 +141,7 @@ function orderCard(order) {
         <p><strong>${adminCurrency(order.amount_paise)}</strong>${address ? ` (${order.shipping_fee_paise ? `includes ${adminCurrency(order.shipping_fee_paise)} shipping` : "no shipping fee added"})` : ""}</p>
         ${address ? `<p>${adminEscape(address.address)}, ${adminEscape(address.city)}, ${adminEscape(address.state)} ${adminEscape(address.pincode)}</p>` : ""}
         ${address && paid ? `<p>Delivery: ${adminEscape(shippingStatus[order.shipment_status] || order.shipment_status)}${order.shipment_tracking ? `, waybill <a href="https://www.delhivery.com/track-v2/package/${encodeURIComponent(order.shipment_tracking)}" target="_blank" rel="noopener">${adminEscape(order.shipment_tracking)}</a>` : ""}${order.shipment_error ? `. ${adminEscape(order.shipment_error)}` : ""}</p>` : ""}
+        ${order.level_one_name && paid ? `<p>From the Level 1 page${order.ad_name ? `, ad: ${adminEscape(order.ad_name)}` : ""}. Agree the session time with the customer.${order.guide_book_path ? ` <a href="${adminEscape(order.guide_book_path)}">Their guide book link</a>.` : ""}${order.level_one_email_status === "sent" ? "" : " Confirmation email not sent. Please message the customer."}</p>` : ""}
         <small>${payment ? `${payment} · ` : ""}${formatDay(order.created_at)} · Order ${adminEscape(order.id.slice(0, 8))}</small>
       </div>
       <div class="admin-item-actions">
@@ -569,7 +570,7 @@ function renderOrders() {
   const search = document.querySelector("#order-search").value.trim().toLowerCase();
   const show = document.querySelector("#order-show").value;
   document.querySelector("#order-list").innerHTML = orders
-    .filter((order) => order.address_json)
+    .filter((order) => order.address_json || order.level_one_name)
     .filter((order) => `${order.customer_name} ${order.phone} ${order.email} ${order.id}`.toLowerCase().includes(search))
     .filter((order) => ({
       open: !["pending", "expired"].includes(order.status),

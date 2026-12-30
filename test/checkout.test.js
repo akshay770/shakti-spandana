@@ -433,22 +433,18 @@ test("the Level 1 page sells the guide book with the session and gives it only t
   const service = (await upload("POST", "/api/admin/services", {
     name: "Reiki Level 1 Initiation", description: "Attunement", durationMinutes: 60, price: 1999, active: true,
   })).body.service;
-  const { id, name, title, bio } = (await call("GET", "/api/healers")).body.healers.find((healer) => healer.name === "Bhagyashree");
-  await call("PUT", `/api/admin/healers/${id}`, { name, title, bio, active: true, serviceIds: [service.id], slotTimes: ["12:00"] });
-  const founder = (await call("GET", "/api/level-1")).body.healers[0];
-  assert.equal(founder.name, "Bhagyashree");
-  const booking = { ...bookingIn(20), serviceId: service.id, healerId: founder.id };
+  const levelOne = { guideBook: true, ad: "offer-kn" };
 
   assert.equal((await call("GET", "/api/level-1")).body.guideBookPricePaise, null, "not offered before the PDF is on the server");
-  assert.equal((await call("POST", "/api/checkout", { customer, booking, guideBook: true })).status, 409);
-
+  assert.equal((await call("POST", "/api/checkout", { customer, levelOne })).status, 409);
   fs.writeFileSync(path.join(directory, "level-1-guide-book.pdf"), "%PDF-1.7 book");
   const offer = (await call("GET", "/api/level-1")).body;
   assert.equal(offer.service.id, service.id);
   assert.equal(offer.guideBookPricePaise, 29900);
+  assert.ok(offer.healers.length > 1);
 
-  assert.equal((await call("POST", "/api/checkout", { customer, booking: bookingIn(21), guideBook: true })).status, 400, "only with Level 1");
-  const order = await call("POST", "/api/checkout", { customer, booking, guideBook: true, ad: "offer-kn" });
+  assert.equal((await call("POST", "/api/checkout", { customer, levelOne, booking: bookingIn(21) })).status, 400, "bought on its own");
+  const order = await call("POST", "/api/checkout", { customer, levelOne });
   assert.equal(order.status, 201);
   assert.equal(order.body.amount, 199900 + 29900);
   const saved = async () => (await call("GET", "/api/admin/orders")).body.orders.find((item) => item.id === order.body.internalOrderId);
@@ -461,13 +457,15 @@ test("the Level 1 page sells the guide book with the session and gives it only t
   assert.equal(download.status, 200);
   assert.match(download.headers.get("content-disposition"), /Reiki-Level-1-Guide-Book\.pdf/);
   assert.equal(await download.text(), "%PDF-1.7 book");
-  assert.equal((await saved()).guide_book_path, paid.body.guideBookPath);
-  assert.equal((await saved()).ad_name, "offer-kn");
-  const adminBooking = (await call("GET", "/api/admin/orders")).body.bookings.find((item) => item.order_id === order.body.internalOrderId);
-  assert.equal(adminBooking.service_name, "Reiki Level 1 Initiation + guide book (ad: offer-kn)");
   assert.equal((await fetch(`${base}/guide-book/wrong`)).status, 404);
 
-  const plain = await call("POST", "/api/checkout", { customer, booking: { ...bookingIn(24), serviceId: service.id, healerId: founder.id }, ad: "<b>" });
+  const inAdmin = await saved();
+  assert.deepEqual(inAdmin.items.map((item) => item.name), ["Reiki Level 1 Initiation", "Reiki Level 1 guide book"]);
+  assert.equal(inAdmin.guide_book_path, paid.body.guideBookPath);
+  assert.equal(inAdmin.ad_name, "offer-kn");
+  assert.equal(inAdmin.guide_book_token, undefined);
+
+  const plain = await call("POST", "/api/checkout", { customer, levelOne: { ad: "<b>" } });
   assert.equal(plain.body.amount, 199900);
   assert.equal((await pay(plain.body, "pay_plain")).body.guideBookPath, null);
 });

@@ -13,7 +13,7 @@ const helmet = require("helmet");
 const { rateLimit } = require("express-rate-limit");
 const multer = require("multer");
 const sharp = require("sharp");
-const { sendBookingEmail, sendWorkshopEmail } = require("./lib/email");
+const { sendBookingEmail, sendLevelOneEmail, sendWorkshopEmail } = require("./lib/email");
 const db = require("./lib/store");
 const { ALL_TIMES, PACKAGE_TIMES, addDays, availableSlots } = require("./lib/booking-schedule");
 const {
@@ -351,21 +351,23 @@ function parseAddon(booking, input, healer) {
 }
 
 // The Level 1 initiation is found by its name in Admin, for example "Reiki Level 1 Initiation".
-function isLevelOne(service) {
-  return /\blevel\s*1\b/i.test(service.name);
+function levelOneService() {
+  return db.prepare("SELECT * FROM services WHERE active = 1 AND days = 1 ORDER BY id").all()
+    .find((service) => /\blevel\s*1\b/i.test(service.name));
 }
 
 function guideBookReady() {
   return fs.existsSync(guideBookFile);
 }
 
-// The guide book is sold only together with the Level 1 session.
-function parseGuideBook(value, booking) {
-  if (value === undefined || value === false) return false;
-  if (value !== true) throw httpError(400, "Guide book must be true or false.");
-  if (!booking || !isLevelOne(booking)) throw httpError(400, "The guide book is sold with the Reiki Level 1 session.");
-  if (!guideBookReady()) throw httpError(409, "The guide book is not available right now. Untick it to continue.");
-  return true;
+// A purchase from the landing page: the Level 1 session, with the guide book if ticked. The time is agreed afterwards.
+function parseLevelOne(input) {
+  if (!input) return null;
+  const service = levelOneService();
+  if (!service) throw httpError(400, "Reiki Level 1 is not available right now.");
+  const guideBook = input.guideBook === true;
+  if (guideBook && !guideBookReady()) throw httpError(409, "The guide book is not available right now. Untick it to continue.");
+  return { name: service.name, guideBook, ad: parseAdName(input.ad), pricePaise: service.price_paise + (guideBook ? guideBookPricePaise : 0) };
 }
 
 // Which ad brought the customer, from the landing page address. Only a short plain name is kept.
@@ -723,15 +725,10 @@ for (const page of policyPages) {
 }
 
 app.get("/api/level-1", (req, res) => {
-  const service = db.prepare("SELECT * FROM services WHERE active = 1 AND days = 1 ORDER BY id").all().find(isLevelOne);
-  const healers = service
-    ? db.prepare("SELECT * FROM healers WHERE active = 1 ORDER BY id").all().filter((healer) => healerOffers(healer, service.id))
-    : [];
-  // The founder is preselected on the page, which picks the first healer.
-  healers.sort((a, b) => (b.name === "Bhagyashree") - (a.name === "Bhagyashree"));
+  const service = levelOneService();
   res.json({
     service: service ? publicService(service) : null,
-    healers: healers.map(publicHealer),
+    healers: db.prepare("SELECT * FROM healers WHERE active = 1 ORDER BY id").all().map(publicHealer),
     guideBookPricePaise: guideBookReady() ? guideBookPricePaise : null,
     onlinePaymentReady: razorpayReady(),
   });
@@ -1207,20 +1204,18 @@ app.get("/api/admin/orders", requireAdmin, (req, res) => {
   const orders = rows.map(({ guide_book_token: token, ...order }) => ({
     ...order,
     guide_book_path: token ? guideBookPath(order.id) : null,
-    items: getItems.all(order.id),
+    items: order.level_one_name
+      ? [{ name: order.level_one_name, quantity: 1 }, ...(order.guide_book_paise ? [{ name: "Reiki Level 1 guide book", quantity: 1 }] : [])]
+      : getItems.all(order.id),
   }));
   const bookings = db.prepare(`
     SELECT b.*, o.customer_name, o.email, o.phone, o.status AS payment_status,
-      o.payment_method, o.payment_reference, o.guide_book_paise, o.ad_name
+      o.payment_method, o.payment_reference
     FROM bookings b
     JOIN orders o ON o.id = b.order_id
     ORDER BY b.created_at DESC
     LIMIT 200
-  `).all().map(({ guide_book_paise: guideBook, ad_name: adName, ...booking }) => ({
-    ...booking,
-    // Admin shows this name, so it also says what came with the landing page order and from which ad.
-    service_name: `${booking.service_name}${guideBook ? " + guide book" : ""}${adName ? ` (ad: ${adName})` : ""}`,
-  }));
+  `).all();
   const workshopBookings = db.prepare(`
     SELECT w.*, o.customer_name, o.email, o.phone, o.status AS payment_status
     FROM workshop_bookings w
@@ -1271,7 +1266,7 @@ app.post("/api/admin/orders/:id/ship", requireAdmin, async (req, res) => {
 
 async function deliverBookingEmail(orderId) {
   const booking = db.prepare(`
-    SELECT b.*, o.customer_name, o.email, o.guide_book_token
+    SELECT b.*, o.customer_name, o.email
     FROM bookings b
     JOIN orders o ON o.id = b.order_id
     WHERE b.order_id = ?
@@ -1334,6 +1329,18 @@ async function deliverWorkshopEmail(orderId) {
   }
 }
 
+async function deliverLevelOneEmail(orderId) {
+  const order = db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId);
+  let status = "sent";
+  try {
+    await sendLevelOneEmail(order);
+  } catch (error) {
+    status = "error";
+    console.error(`Level 1 email failed for order ${orderId}: ${error.message}`);
+  }
+  db.prepare("UPDATE orders SET level_one_email_status = ? WHERE id = ?").run(status, orderId);
+}
+
 // Requests taken before online payment was required can still be approved or rejected here.
 app.post("/api/admin/orders/:id/payment/approve", requireAdmin, async (req, res) => {
   const orderId = requireText(req.params.id, "Order ID", 50);
@@ -1390,11 +1397,12 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     : [];
   const booking = req.body && req.body.booking ? parseManualBooking(req.body.booking) : null;
   const workshop = parseWorkshopBooking(req.body && req.body.workshop);
-  const guideBook = parseGuideBook(req.body && req.body.guideBook, booking);
+  const levelOne = parseLevelOne(req.body && req.body.levelOne);
   // Lets a customer who closed the payment window try again for the slot they are already holding.
   const previousOrderId = optionalText(req.body && req.body.previousOrderId, "Previous order", 50);
   if (workshop && (items.length || booking)) throw httpError(400, "Book a workshop on its own.");
-  if (!items.length && !booking && !workshop) throw httpError(400, "Add a product or choose a Reiki session.");
+  if (levelOne && (items.length || booking || workshop)) throw httpError(400, "Buy Reiki Level 1 on its own.");
+  if (!items.length && !booking && !workshop && !levelOne) throw httpError(400, "Add a product or choose a Reiki session.");
   const address = items.length ? parseAddress(req.body.address) : null;
   await ensureDeliverable(address);
   const shippingFeePaise = items.length ? flatShippingPaise : 0;
@@ -1402,7 +1410,7 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     items.reduce((total, item) => total + item.price_paise * item.quantity, 0) +
     shippingFeePaise +
     bookingPricePaise(booking) +
-    (guideBook ? guideBookPricePaise : 0) +
+    (levelOne ? levelOne.pricePaise : 0) +
     (workshop ? workshop.pricePaise : 0);
   if (amountPaise < 100) throw httpError(400, "The order amount must be at least ₹1.");
 
@@ -1448,8 +1456,8 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     db.prepare(`
       INSERT INTO orders
         (id, razorpay_order_id, customer_name, email, phone, address_json, amount_paise, shipping_fee_paise,
-          guide_book_paise, guide_book_token, ad_name, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          level_one_name, guide_book_paise, guide_book_token, ad_name, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       internalId,
       providerOrder.id,
@@ -1459,9 +1467,10 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
       address ? JSON.stringify(address) : null,
       amountPaise,
       shippingFeePaise,
-      guideBook ? guideBookPricePaise : 0,
-      guideBook ? crypto.randomBytes(24).toString("base64url") : null,
-      parseAdName(req.body.ad),
+      levelOne ? levelOne.name : null,
+      levelOne && levelOne.guideBook ? guideBookPricePaise : 0,
+      levelOne && levelOne.guideBook ? crypto.randomBytes(24).toString("base64url") : null,
+      levelOne ? levelOne.ad : null,
       createdAt,
     );
     const addItem = db.prepare(`
@@ -1607,6 +1616,7 @@ async function processCapturedPayment(orderId, paymentId) {
     ? await deliverBookingEmail(order.id)
     : null;
   if (workshopBooking) await deliverWorkshopEmail(order.id);
+  if (order.level_one_name) await deliverLevelOneEmail(order.id);
   let shipmentStatus = items.length ? (finalized.hasStock ? "pending" : "needs_review") : "not_required";
   if (items.length && finalized.hasStock) {
     const shipment = await submitShipment(order.id);

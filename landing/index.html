@@ -70,20 +70,24 @@
 <section class="band brown"><div class="in">
 <h2>How it works</h2>
 <ol class="steps">
-<li><h3>Book your session</h3><p>Pick a date and time that suits you. Add the guide book if you want it.</p></li>
-<li><h3>Pay online</h3><p>Pay by Razorpay. Your time is confirmed as soon as the payment is verified.</p></li>
+<li><h3>Buy online</h3><p>Pay securely through Razorpay. Add the guide book if you want it.</p></li>
+<li><h3>Choose your time</h3><p>Message us on WhatsApp after you pay, and we’ll agree a time that suits you.</p></li>
 <li><h3>Join from home</h3><p>Meet on Google Meet, Zoom or a WhatsApp call. A quiet corner and an internet connection are enough.</p></li>
 </ol></div></section>
 
-<section class="band"><div class="in founder">
-<img src="/images/practitioner-story.webp" width="768" height="1149" loading="lazy" alt="Bhagyashree holding a soft golden light between her hands">
-<div class="stack"><blockquote>“I started Shakti Spandana to share the calm that Reiki brought into my own life.”</blockquote>
-<h3>Bhagyashree, Reiki Master and founder</h3>
+<section class="band"><div class="in two">
+<blockquote>“I started Shakti Spandana to share the calm that Reiki brought into my own life.”</blockquote>
+<div class="stack"><h3>Bhagyashree, Reiki Master and founder</h3>
 <p>Bhagyashree began Reiki under Shivayogi Madanbhavi Sir, who has taught Reiki since 2000. Shakti Spandana now offers sessions online across India, in Kannada and English.</p>
-<p>Want to explore more before you decide? <a href="https://reikishakthi.com/">See all sessions, healers and the shop on our main site</a></p></div>
+<p>Want to explore more before you decide? <a href="https://reikishakthi.com/">See all sessions and the shop on our main site</a></p></div>
 </div></section>
 
-<section class="band brown" id="book"><div class="in two" style="align-items:start">
+<section class="band brown" id="healers" hidden><div class="in">
+<h2>Our healers</h2>
+<div class="healers" id="healer-list"></div>
+</div></section>
+
+<section class="band" id="book"><div class="in two" style="align-items:start">
 <div class="stack"><h2>Get your Reiki Level 1 Initiation</h2>
 <p class="lead">One session, one price. No earlier Reiki experience needed.</p>
 <p>Prefer to ask something first? WhatsApp <a href="https://wa.me/918523083576">+91 85230 83576</a> or email <a href="mailto:reikishakthi01@gmail.com">reikishakthi01@gmail.com</a>.</p>
@@ -91,21 +95,18 @@
 <div class="card" id="ask" hidden><h3 style="color:#2a1505">Book on WhatsApp</h3><p>Online booking isn’t available right now. Send us a message and we’ll arrange your session.</p><a class="btn" id="ask-link" href="https://wa.me/918523083576" target="_blank" rel="noopener">Message us on WhatsApp</a></div>
 <form class="card" id="form">
 <div class="row"><div><h3 style="color:#2a1505" id="service-name">Reiki Level 1 Initiation</h3><span id="service-length">60 minutes</span>, online</div><strong data-price>₹1,999</strong></div>
-<label class="f" for="healer" id="healer-field">With<select id="healer" required></select></label>
-<label class="f" for="date">Date<select id="date" required></select></label>
-<fieldset><legend>Time (India)</legend><div class="times" id="times" aria-live="polite"></div></fieldset>
 <label class="f" for="name">Your name<input type="text" id="name" autocomplete="name" maxlength="100" required></label>
 <div class="pair"><label class="f" for="phone">Phone<input type="tel" id="phone" autocomplete="tel" maxlength="20" required></label>
 <label class="f" for="email">Email<input type="email" id="email" autocomplete="email" maxlength="254" required></label></div>
 <label class="bump" for="guide" id="guide-field" hidden><input type="checkbox" id="guide"><img src="/guide-book.webp" width="280" height="397" alt=""><span><b>Add the Reiki Level 1 guide book for <span id="guide-price">₹299</span></b>33-page PDF in English with 12 illustrated hand positions and a 21-day practice plan.</span></label>
 <div class="row total" aria-live="polite"><span>Total</span><strong id="total">₹1,999</strong></div>
 <p class="error" id="error" role="alert"></p>
-<button class="btn" id="pay" type="submit">Pay ₹1,999 and book</button>
-<small>For ages 18 and over. Bookings can’t be cancelled or refunded once paid. If we cancel, you choose a full refund or a new slot. <a href="https://reikishakthi.com/refund">Refund policy</a></small>
+<button class="btn" id="pay" type="submit">Buy now for ₹1,999</button>
+<small>After payment, we agree your session time on WhatsApp. For ages 18 and over. Bookings can’t be cancelled or refunded once paid. If we cancel, you choose a full refund or a new slot. <a href="https://reikishakthi.com/refund">Refund policy</a></small>
 </form>
-<div class="card" id="done" tabindex="-1" hidden><h3 style="color:#2a1505" id="done-title"></h3><p id="done-text"></p><a class="btn" id="done-guide" hidden>Download your guide book</a><small id="done-note"></small></div></div></section>
+<div class="card" id="done" tabindex="-1" hidden><h3 style="color:#2a1505" id="done-title"></h3><p id="done-text"></p><a class="btn" id="done-time" target="_blank" rel="noopener" hidden>Choose your time on WhatsApp</a><a class="btn" id="done-guide" hidden>Download your guide book</a><small id="done-note"></small></div></div></section>
 
-<section class="band"><div class="in two" style="align-items:start">
+<section class="band brown"><div class="in two" style="align-items:start">
 <h2>Questions people ask</h2>
 <div>
 <details open><summary>Do I need any experience?</summary><p>No. Level 1 is the first level of Reiki and is where beginners start.</p></details>

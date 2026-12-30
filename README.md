@@ -43,11 +43,11 @@ Set `WHATSAPP_NUMBER` (digits with country code, for example `919876543210`) to 
 
 ## Reiki Level 1 landing page
 
-The page for ads is in `landing/` and is served only at `LANDING_HOST` (default `app.reikishakthi.com`). The main site's pages do not change. It runs in the same server, so it shares the booking calendar, Razorpay and the Meta Pixel. To put it online, point the `app` DNS record at this server and add the address to the reverse proxy with HTTPS, passing the `Host` header through.
+The page for ads is in `landing/` and is served only at `LANDING_HOST` (default `app.reikishakthi.com`). The main site's pages do not change. It runs in the same server, so it shares Razorpay, the healers and the Meta Pixel. To put it online, point the `app` DNS record at this server and add the address to the reverse proxy with HTTPS, passing the `Host` header through.
 
-It books the active session with "Level 1" in its name, at the price set in Admin, with Bhagyashree preselected. Purchases appear in Admin under Orders and Bookings, with the guide book and the ad name beside the session. Link each ad to `https://app.reikishakthi.com/?ad=name`; the names and headlines are in `ADS` in `landing/landing.js`.
+It sells the active session with "Level 1" in its name, at the price set in Admin. Healers are shown for information only. Buy now goes to payment, and the session time is agreed on WhatsApp afterwards. Purchases appear in **Admin → Orders** with the ad's name. Link each ad to `https://app.reikishakthi.com/?ad=name`; the names and headlines are in `ADS` in `landing/landing.js`.
 
-The ₹299 guide book checkbox appears once the PDF is at `data/guide-book.pdf` (or `GUIDE_BOOK_FILE`). Never commit the PDF: this repository is public. Buyers get a private download link after payment and in the booking email, which uses `SITE_URL`.
+The ₹299 guide book checkbox appears once the PDF is at `data/guide-book.pdf` (or `GUIDE_BOOK_FILE`). Never commit the PDF: this repository is public. Buyers get a private download link after payment and in the confirmation email, which uses `SITE_URL`.
 
 ## Policy pages
 

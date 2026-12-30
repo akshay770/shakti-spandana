@@ -1,4 +1,4 @@
-// The Reiki Level 1 landing page for ads. Booking, payment and the Meta Pixel are the same as on the main site.
+// The Reiki Level 1 landing page for ads. Payment and the Meta Pixel are the same as on the main site.
 
 // One headline per ad: [headline, intro]. Link an ad to https://app.reikishakthi.com/?ad=name, such as ?ad=offer-kn.
 // Names ending in -kn are Kannada. Without an intro, the standard one is used.
@@ -25,8 +25,6 @@ const site = window.shaktiSite || { track() {} };
 const adParam = new URLSearchParams(window.location.search).get("ad") || "";
 const ad = Object.hasOwn(ADS, adParam) ? adParam : "";
 let offer = null;
-let slotRequest = 0;
-let lastOrderId = "";
 
 if (ad) {
   const [headline, intro] = ADS[ad];
@@ -44,64 +42,31 @@ function total() {
 
 function renderTotal() {
   $("total").textContent = $("bar-total").textContent = rupees(total());
-  $("pay").textContent = `Pay ${rupees(total())} and book`;
+  $("pay").textContent = `Buy now for ${rupees(total())}`;
+}
+
+function whatsappLink(message) {
+  return `https://wa.me/${site.whatsappNumber || "918523083576"}?text=${encodeURIComponent(message)}`;
 }
 
 function showWhatsapp() {
-  const number = site.whatsappNumber || "918523083576";
-  const message = `Hello, I'd like to book the Reiki Level 1 Initiation.${ad ? ` (Ref: ${ad})` : ""}`;
-  $("ask-link").href = `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
+  $("ask-link").href = whatsappLink(`Hello, I'd like to buy the Reiki Level 1 Initiation.${ad ? ` (Ref: ${ad})` : ""}`);
   $("form").hidden = true;
   $("ask").hidden = false;
 }
 
-function dateValue(date) {
-  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
-}
-
-function formatDate(date, options = { weekday: "long", day: "numeric", month: "long" }) {
-  return new Intl.DateTimeFormat("en-IN", options).format(date);
-}
-
-function formatTime(time) {
-  return new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "UTC" })
-    .format(new Date(`1970-01-01T${time}:00Z`));
-}
-
-// Sessions run Monday to Saturday, up to 60 days ahead, as on the main site.
-function renderDates() {
-  for (let days = 1; days < 60; days += 1) {
-    const date = new Date();
-    date.setDate(date.getDate() + days);
-    if (date.getDay() !== 0) $("date").add(new Option(formatDate(date), dateValue(date)));
-  }
-}
-
-async function loadTimes() {
-  const request = (slotRequest += 1);
-  const box = $("times");
-  box.textContent = "Checking times…";
-  try {
-    const query = new URLSearchParams({ date: $("date").value, serviceId: offer.service.id, healerId: $("healer").value });
-    const response = await fetch(`/api/availability?${query}`);
-    const result = await response.json();
-    if (request !== slotRequest) return;
-    if (!response.ok) throw new Error(result.error);
-    if (!result.slots.length) {
-      box.textContent = "No times are open on this day. Please choose another date.";
-      return;
+// For information only: nobody is chosen when buying.
+function renderHealers(healers) {
+  $("healer-list").replaceChildren(...healers.map((healer) => {
+    const card = document.createElement("article");
+    const text = document.createElement("div");
+    for (const [tag, value] of [["h3", healer.name], ["strong", healer.title], ["p", healer.bio]]) {
+      if (value) text.append(Object.assign(document.createElement(tag), { textContent: value }));
     }
-    box.replaceChildren(...result.slots.map((slot) => {
-      const label = document.createElement("label");
-      const input = Object.assign(document.createElement("input"), { type: "radio", name: "time", value: slot, required: true });
-      const text = document.createElement("span");
-      text.textContent = formatTime(slot);
-      label.append(input, text);
-      return label;
-    }));
-  } catch (error) {
-    if (request === slotRequest) box.textContent = error.message || "Times could not be loaded. Please try again.";
-  }
+    card.append(Object.assign(new Image(), { src: healer.imagePath || "/hero.webp", alt: "", loading: "lazy" }), text);
+    return card;
+  }));
+  $("healers").hidden = !healers.length;
 }
 
 function loadRazorpay() {
@@ -128,24 +93,14 @@ async function post(url, body) {
 async function startPayment(event) {
   event.preventDefault();
   const button = $("pay");
-  const time = document.querySelector('input[name="time"]:checked');
   $("error").textContent = "";
-  if (!time) {
-    $("error").textContent = "Please choose a time.";
-    return;
-  }
-  const startsAt = `${$("date").value}T${time.value}`;
   button.disabled = true;
   try {
     await loadRazorpay();
     const order = await post("/api/checkout", {
       customer: { name: $("name").value, email: $("email").value, phone: $("phone").value },
-      booking: { serviceId: offer.service.id, healerId: Number($("healer").value), startsAt },
-      guideBook: $("guide").checked,
-      ad,
-      previousOrderId: lastOrderId,
+      levelOne: { guideBook: $("guide").checked, ad },
     });
-    lastOrderId = order.internalOrderId;
     let paid = false;
     const payment = new window.Razorpay({
       key: order.keyId,
@@ -158,13 +113,13 @@ async function startPayment(event) {
       theme: { color: "#6a4630" },
       handler: (result) => {
         paid = true;
-        finishPayment(result, startsAt);
+        finishPayment(result);
       },
       modal: {
         ondismiss: () => {
           if (paid) return;
           button.disabled = false;
-          $("error").textContent = "Payment was not completed, so nothing is booked yet. You can try again.";
+          $("error").textContent = "Payment was not completed, so nothing has been bought yet. You can try again.";
         },
       },
     });
@@ -176,7 +131,7 @@ async function startPayment(event) {
   }
 }
 
-async function finishPayment(payment, startsAt) {
+async function finishPayment(payment) {
   $("form").hidden = true;
   $("done").hidden = false;
   $("done-title").textContent = "Checking your payment…";
@@ -188,14 +143,10 @@ async function finishPayment(payment, startsAt) {
       razorpay_signature: payment.razorpay_signature,
     });
     site.track("Purchase", { value: result.amountPaise / 100, currency: "INR" }, result.orderId);
-    const when = `${formatDate(new Date(`${startsAt.slice(0, 10)}T12:00:00`))}, ${formatTime(startsAt.slice(11))}`;
-    if (result.status === "paid") {
-      $("done-title").textContent = "Your session is booked";
-      $("done-text").textContent = `Reiki Level 1 with ${$("healer").selectedOptions[0].text}, ${when}.`;
-    } else {
-      $("done-title").textContent = "Payment received";
-      $("done-text").textContent = `The time you chose (${when}) needs to be confirmed by us. We will contact you shortly.`;
-    }
+    $("done-title").textContent = "Thank you, your payment is received";
+    $("done-text").textContent = "Now message us on WhatsApp to choose your session time.";
+    $("done-time").href = whatsappLink(`Hello, I have paid for the Reiki Level 1 Initiation. I'd like to choose my session time. Booking reference: ${result.orderId}`);
+    $("done-time").hidden = false;
     $("done-note").textContent = `Booking reference: ${result.orderId}`;
     if (result.guideBookPath) {
       $("done-guide").href = result.guideBookPath;
@@ -217,7 +168,8 @@ async function start() {
     showWhatsapp();
     return;
   }
-  const { service, healers } = offer;
+  const { service } = offer;
+  renderHealers(offer.healers);
   if (service) {
     for (const element of document.querySelectorAll("[data-price]")) element.textContent = rupees(service.pricePaise);
     $("bar-total").textContent = rupees(service.pricePaise);
@@ -228,20 +180,15 @@ async function start() {
       photo.src = service.imagePath;
     }
   }
-  if (!service || !healers.length || !offer.onlinePaymentReady) {
+  if (!service || !offer.onlinePaymentReady) {
     showWhatsapp();
     return;
   }
   $("service-name").textContent = service.name;
   $("service-length").textContent = `${service.durationMinutes} minutes`;
-  for (const healer of healers) $("healer").add(new Option(healer.name, healer.id));
   $("guide-field").hidden = !offer.guideBookPricePaise;
   $("guide-price").textContent = rupees(offer.guideBookPricePaise || 0);
-  renderDates();
   renderTotal();
-  loadTimes();
-  $("healer").addEventListener("change", loadTimes);
-  $("date").addEventListener("change", loadTimes);
   $("guide").addEventListener("change", renderTotal);
   $("form").addEventListener("submit", startPayment);
 }
