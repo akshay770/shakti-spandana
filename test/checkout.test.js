@@ -60,7 +60,7 @@ async function pay(order, paymentId) {
 }
 
 async function startServer(serverPort, name, env) {
-  const child = spawn(process.execPath, ["-r", path.join(__dirname, "helpers", "fake-razorpay.js"), "-r", path.join(__dirname, "helpers", "fake-delhivery.js"), "server.js"], {
+  const child = spawn(process.execPath, ["-r", path.join(__dirname, "helpers", "fake-razorpay.js"), "-r", path.join(__dirname, "helpers", "fake-delhivery.js"), "-r", path.join(__dirname, "helpers", "fake-meta.js"), "server.js"], {
     cwd: path.join(__dirname, ".."),
     env: {
       ...process.env,
@@ -68,6 +68,7 @@ async function startServer(serverPort, name, env) {
       DB_FILE: path.join(directory, `${name}.sqlite`),
       UPLOADS_DIR: path.join(directory, "uploads"),
       LANDING_HOST: "localhost",
+      FAKE_META_FILE: path.join(directory, `${name}-meta.txt`),
       LANDING_DOLLARS: "true",
       GUIDE_BOOK_FILE: path.join(directory, `${name}-guide-book.pdf`),
       ADMIN_PASSWORD: "test-password",
@@ -550,6 +551,70 @@ test("the landing page shows rupees to everyone while dollars are off", async ()
     assert.deepEqual([offer.offerPrice, offer.regularPrice], [199900, 250000]);
     const order = await call("POST", "/api/checkout", { customer, levelOne: { currency: "INR" } }, { ...america, "X-Level-One-Opening": offer.opening });
     assert.deepEqual([order.body.amount, order.body.currency], [199900, "INR"]);
+  } finally {
+    base = mainBase;
+    cookie = mainCookie;
+    await stopServer(child);
+  }
+});
+
+test("a paid Level 1 purchase is reported to Meta once, and a failed report never touches the order", async () => {
+  const name = "meta";
+  const child = await startServer(port + 4200, name, {});
+  const mainBase = base;
+  const mainCookie = cookie;
+  const file = path.join(directory, `${name}-meta.txt`);
+  const reports = () => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []);
+  const purchases = () => reports().filter((report) => report.event_name === "Purchase");
+  const until = async (check) => {
+    for (let attempt = 0; attempt < 60 && !check(); attempt += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.ok(check());
+  };
+  try {
+    base = `http://127.0.0.1:${port + 4200}`;
+    cookie = "";
+    assert.equal((await call("PUT", "/api/admin/meta", { token: "fake-meta-token" })).status, 401);
+    await call("POST", "/api/admin/login", { password: "test-password" });
+    await upload("POST", "/api/admin/services", { name: "Reiki Level 1 Initiation", description: "Attunement", durationMinutes: 60, price: 2500, active: true });
+    const visit = { cookie: "_fbp=fb.1.1700000000000.123; _fbc=fb.1.1700000000001.AbC-d_e", "User-Agent": "Test Browser", "X-Forwarded-For": "49.36.0.1" };
+    const buy = async (paymentName, body = { levelOne: { ad: "recharge" } }) => {
+      const order = await call("POST", "/api/checkout", { customer, ...body }, visit);
+      assert.equal((await pay(order.body, paymentName)).body.status, "paid");
+      return order.body.internalOrderId;
+    };
+
+    // Before the token is saved, purchases wait.
+    const first = await buy("pay_meta_one");
+    assert.equal(reports().length, 0);
+    assert.equal((await call("PUT", "/api/admin/meta", { token: "wrong" })).status, 400);
+    const connected = await call("PUT", "/api/admin/meta", { token: "fake-meta-token" });
+    assert.deepEqual([connected.body.meta.connected, connected.body.meta.pixelId], [true, "1234567890"]);
+    assert.ok(!JSON.stringify((await call("GET", "/api/admin/settings")).body).includes("fake-meta-token"), "the token is never shown again");
+    await until(() => purchases().length === 1);
+    const [report] = purchases();
+    assert.equal(report.path, "/v26.0/1234567890/events");
+    assert.equal(report.event_id, first, "the browser's Purchase has the same ID");
+    assert.equal(report.action_source, "website");
+    assert.equal(report.custom_data.currency, "INR");
+    assert.ok(report.custom_data.value > 1000 && report.custom_data.value < 3000, "in rupees, not paise");
+    assert.deepEqual(report.user_data, {
+      client_ip_address: "49.36.0.1", client_user_agent: "Test Browser", fbp: "fb.1.1700000000000.123", fbc: "fb.1.1700000000001.AbC-d_e",
+    });
+    assert.ok(![customer.name, customer.email, customer.phone].some((detail) => JSON.stringify(report).includes(detail)));
+    assert.ok(!JSON.stringify((await call("GET", "/api/admin/orders")).body).includes("Test Browser"));
+
+    // While Meta is down, the order is still paid, and the report follows later.
+    fs.writeFileSync(`${file}.down`, "");
+    const second = await buy("pay_meta_two");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(purchases().length, 1);
+    fs.rmSync(`${file}.down`);
+    await until(() => purchases().length === 2);
+    assert.equal(purchases()[1].event_id, second);
+
+    await buy("pay_meta_three", { booking: bookingIn(9) });
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal(purchases().length, 2, "only the landing page's purchases, each once");
   } finally {
     base = mainBase;
     cookie = mainCookie;

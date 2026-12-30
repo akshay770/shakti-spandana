@@ -41,6 +41,8 @@ A session can offer a package as an add-on (**Admin → Reiki sessions → Add-o
 
 Set `WHATSAPP_NUMBER` (digits with country code, for example `919876543210`) to show the floating WhatsApp button, which opens a chat with the message "REIKI". Set `META_PIXEL_ID` to load the Meta Pixel on every page. It sends PageView, Contact (a WhatsApp tap), InitiateCheckout (the payment window opens) and Purchase (only after the server has verified the payment, with the amount in INR).
 
+Level 1 purchases from the landing page are also reported to Meta from the server (`lib/meta.js`), once an access token from Events Manager is saved in **Admin → Settings**. Both reports carry the order ID as event ID, so Meta counts one sale. The server sends the amount, the visitor's IP address and browser, and Meta's `_fbp` and `_fbc` cookies, but no name, email or phone number. Failed reports never affect the order and are tried again for up to 6 days.
+
 ## Reiki Level 1 landing page
 
 The page for ads is in `landing/` and is served only at `LANDING_HOST` (default `app.reikishakthi.com`). The main site's pages do not change. It runs in the same server, so it shares Razorpay, the healers and the Meta Pixel. To put it online, point the `app` DNS record at this server and add the address to the reverse proxy with HTTPS, passing the `Host` header through.

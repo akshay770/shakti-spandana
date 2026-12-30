@@ -10,7 +10,7 @@
     <link rel="icon" href="/icons/favicon.ico?v=3" sizes="any">
     <link rel="stylesheet" href="/styles.css?v=35">
     <link rel="stylesheet" href="/admin.css?v=14">
-    <script src="/admin.js?v=20" defer></script>
+    <script src="/admin.js?v=21" defer></script>
   </head>
   <body class="admin-body">
     <header class="admin-header">
@@ -238,6 +238,14 @@
               <label>Pickup location name<input name="pickupName" maxlength="100" required></label>
             </div>
             <p class="form-note">Both are in Delhivery One, under Settings: API Setup and Pickup Locations. Type the pickup location name exactly as it is there.</p>
+            <p class="admin-message" role="status" aria-live="polite"></p>
+            <button class="button button-primary" type="submit">Check and save</button>
+          </form>
+          <form id="meta-form" class="admin-form" autocomplete="off">
+            <h3>Purchase reports to Meta (Conversions API)</h3>
+            <p id="meta-status" class="form-note"></p>
+            <label>Access token<input name="token" type="password" maxlength="1000" autocomplete="new-password" required></label>
+            <p class="form-note">In Meta Events Manager, open your Pixel, then Settings. Under Conversions API, choose "Generate access token" and paste the token here.</p>
             <p class="admin-message" role="status" aria-live="polite"></p>
             <button class="button button-primary" type="submit">Check and save</button>
           </form>
