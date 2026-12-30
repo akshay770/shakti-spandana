@@ -11,17 +11,28 @@
 <meta property="og:description" content="Live online attunement with guidance on self-practice and hand positions, in one 60-minute session.">
 <meta property="og:image" content="https://app.reikishakthi.com/hero.webp?v=3">
 <link rel="icon" href="/icons/favicon.ico?v=3" sizes="any">
-<link rel="stylesheet" href="/landing.css?v=9">
+<link rel="stylesheet" href="/landing.css?v=10">
 <script src="/site-config.js" defer></script>
 <script src="/site.js?v=1" defer></script>
-<script src="/landing.js?v=8" defer></script>
-<script src="/motion.js?v=6" defer></script>
+<script src="/landing.js?v=10" defer></script>
+<script src="/motion.js?v=7" defer></script>
 </head>
 <body class="pricing">
 <div class="thread" aria-hidden="true"></div>
 
+<div class="top" id="top">
+<a class="strip" id="strip" href="#book" hidden><span>Level 1 is <b data-price>₹1,999</b> for <b data-timer="short"></b>, then <b data-was>₹2,500</b></span></a>
+<nav aria-label="On this page">
+<a class="brand" href="#top"><img src="/icons/icon-192.png" width="192" height="192" alt=""><span><b>Shakti Spandana</b><small>Reiki, live online</small></span></a>
+<div class="links"><a href="#learn">What you learn</a><a href="#how">How it works</a><a href="#healers">Our healers</a><a href="#questions">Questions</a></div>
+<a class="site" href="https://reikishakthi.com/">Main site</a>
+<a class="btn small" href="#book">Buy now</a>
+<button class="menu-button" type="button" popovertarget="menu" aria-label="Menu"><i></i><i></i></button>
+</nav>
+<div id="menu" popover><a href="#learn">What you learn</a><a href="#how">How it works</a><a href="#healers">Our healers</a><a href="#questions">Questions</a><a href="https://reikishakthi.com/">Explore our main site</a></div>
+</div>
+
 <header>
-<nav><b>Shakti Spandana</b><a href="https://reikishakthi.com/">Explore our main site</a></nav>
 <div class="hero">
 <figure id="scene"><div class="picture"><img src="/hero.webp?v=3" width="1024" height="1024" fetchpriority="high" alt="A woman sitting quietly at home with her eyes closed and a soft golden light between her palms">
 <div class="light" aria-hidden="true"><i></i><i></i><i></i></div><canvas id="sparks" aria-hidden="true"></canvas></div></figure>
@@ -29,7 +40,9 @@
 <h1 id="headline">Begin your Reiki journey from home</h1>
 <p class="lead" id="lead">Receive your Reiki Level 1 attunement in a live online session, with guidance on self-practice and hand positions.</p>
 <ul class="facts"><li>60 minutes, live</li><li data-abroad="Online, from your home">Online, all India</li><li data-abroad="In English">Kannada or English</li></ul>
-<div class="buy"><span class="was"><span class="sr">Regular price </span><s data-was>₹2,500</s></span><span class="price"><span class="sr">Offer price </span><span data-price>₹1,999</span></span><a class="btn" href="#book">Buy now</a></div>
+<div class="buy"><span class="was"><span class="sr">Regular price </span><s data-was>₹2,500</s></span><span class="price"><span class="sr">Offer price </span><span data-price>₹1,999</span></span><span class="save" data-save hidden></span></div>
+<div class="cta"><p class="hook">No experience needed. Just one quiet hour.</p><a class="btn glow" href="#book">Start my Reiki journey<i class="go" aria-hidden="true"></i></a></div>
+<div class="timer" data-timer hidden></div>
 </div></div>
 </header>
 
@@ -44,17 +57,17 @@
 <section class="band gold"><div class="in">
 <h2>Tap what sounds like you</h2>
 <div class="chips" id="chips"></div>
-<div class="answer"><p id="answer" role="status">Choose as many as you like.</p><a class="btn" href="#book">Yes, I want to begin</a></div>
+<div class="ticket answer"><div><p class="hook" id="answer" role="status">Choose as many as you like.</p><p>One live session, one to one, from your own home.</p></div><div class="stub"><a class="btn" href="#book">Yes, I want to begin</a></div></div>
 </div></section>
 
-<section class="band"><div class="in two">
+<section class="band" id="learn"><div class="in two">
 <div class="stack"><h2>What your 60 minutes cover</h2>
 <ul class="covers">
 <li><h3>Your Level 1 attunement</h3><p>The initiation that opens your Reiki practice, given live by a Reiki practitioner. You sit comfortably at home and receive it.</p></li>
 <li><h3>Hand positions</h3><p>Where to rest your hands on your own body, and how to move from one position to the next.</p></li>
 <li><h3>Self-practice</h3><p>Guidance for the 21 days that follow. Doing all 26 hand postures every day, 3 minutes each, is a required part of Level 1.</p></li>
 </ul>
-<a class="btn" href="#book">Learn Reiki<span class="for"> for <span data-price>₹1,999</span></span></a></div>
+<div class="cta"><p class="hook">Learn it in one hour. Then your own two hands are all you need.</p><a class="btn split" href="#book"><span>Learn Reiki</span><b><s data-was>₹2,500</s> <span data-price>₹1,999</span></b></a></div></div>
 <div class="body-map">
 <div class="postures" id="postures">
 <img src="/posture-eyes.webp" width="720" height="1008" loading="lazy" alt="Both palms resting over the closed eyes">
@@ -66,7 +79,7 @@
 <p class="note">There are 26 hand postures, each held for 3 minutes. You do all of them every day for 21 days. These are four of them.</p></div>
 </div></section>
 
-<section class="band brown"><div class="in two">
+<section class="band brown" id="how"><div class="in two">
 <figure class="photo"><img src="/online-session.webp" width="1200" height="800" loading="lazy" alt="A woman at home with her hands on her heart, following her teacher on a video call"></figure>
 <div><h2>How it works</h2>
 <ol class="steps" id="steps">
@@ -75,13 +88,14 @@
 <li><h3>Join from home</h3><p>Meet on Google Meet, Zoom or a WhatsApp call. A quiet corner and an internet connection are enough.</p></li>
 <li><h3>Practise for 21 days</h3><p>Do all 26 hand postures every day, 3 minutes each. That is 78 minutes a day, and it is a required part of Level 1.</p></li>
 </ol>
-<a class="btn after" href="#book">Buy now and choose your time</a></div></div></section>
+<div class="cta after"><p class="hook">Pay today, and we’ll contact you to agree a time that suits you.</p><a class="btn glow" href="#book">Buy now<i class="go" aria-hidden="true"></i></a></div></div></div></section>
 
 <section class="band cream" id="journey"><div class="in two">
 <div class="stack"><h2>Your Reiki Journey starts with Reiki Level 1</h2>
 <p class="lead">You receive a Reiki Journey card with 14 slots. A badge is added after each deeksha you complete, so you can see how far you have come.</p>
 <p>Your first badge is Reiki Level 1. Later deekshas are optional and paid for separately.</p>
-<div class="pairs"><a class="btn" href="#book">Start my Reiki Journey<span class="for"> for <span data-price>₹1,999</span></span></a><button class="btn ghost" id="stamp" type="button">Add my Reiki Level 1 badge</button></div></div>
+<p class="hook">Fourteen slots. The first one could be yours.</p>
+<div class="pairs"><a class="btn seal" href="#book"><i aria-hidden="true"><svg viewBox="-26 -26 52 42" aria-hidden="true"><path d="M0 9C-9 0-8-13 0-21C8-13 9 0 0 9Z" transform="rotate(-64)"/><path d="M0 9C-9 0-8-13 0-21C8-13 9 0 0 9Z" transform="rotate(64)"/><path d="M0 9C-9 0-8-13 0-21C8-13 9 0 0 9Z" transform="rotate(-33)"/><path d="M0 9C-9 0-8-13 0-21C8-13 9 0 0 9Z" transform="rotate(33)"/><path d="M0 9C-9 0-8-13 0-21C8-13 9 0 0 9Z" transform="rotate(0)"/></svg></i>Claim my first badge</a><button class="btn ghost" id="stamp" type="button">Add my Reiki Level 1 badge</button></div></div>
 <div class="tilt"><div class="journey" id="journey-card"><div class="row"><b>Reiki Journey</b><span>Shakti Spandana</span></div><ol><li class="first"><span class="badge"><svg viewBox="-26 -26 52 42" aria-hidden="true"><path d="M0 9C-9 0-8-13 0-21C8-13 9 0 0 9Z" transform="rotate(-64)"/><path d="M0 9C-9 0-8-13 0-21C8-13 9 0 0 9Z" transform="rotate(64)"/><path d="M0 9C-9 0-8-13 0-21C8-13 9 0 0 9Z" transform="rotate(-33)"/><path d="M0 9C-9 0-8-13 0-21C8-13 9 0 0 9Z" transform="rotate(33)"/><path d="M0 9C-9 0-8-13 0-21C8-13 9 0 0 9Z" transform="rotate(0)"/></svg></span><span>Reiki <br>Level 1</span></li><li>2</li><li>3</li><li>4</li><li>5</li><li>6</li><li>7</li><li>8</li><li>9</li><li>10</li><li>11</li><li>12</li><li>13</li><li>14</li></ol></div></div>
 </div></section>
 
@@ -95,12 +109,12 @@
 <section class="band brown" id="healers" hidden><div class="in">
 <div class="head"><h2>Our healers</h2><div class="arrows"><button type="button" id="prev" aria-label="Previous healer">‹</button><button type="button" id="next" aria-label="Next healer">›</button></div></div>
 <div class="healers" id="healer-list" tabindex="0" role="group" aria-label="Our healers"></div>
-<a class="btn after" href="#book">Begin Level 1 with us<span class="for"> for <span data-price>₹1,999</span></span></a>
+<div class="cta after"><p class="hook">Learn from a person, not a video. Ask anything as you go.</p><a class="btn split" href="#book"><span>Begin Level 1 with us</span><b><s data-was>₹2,500</s> <span data-price>₹1,999</span></b></a></div>
 </div></section>
 
 <section class="band" id="book"><div class="in two" style="align-items:start">
 <div class="stack"><h2>Get your Reiki Level 1 Initiation</h2>
-<p class="lead">One live session at the offer price of <span data-price>₹1,999</span>. No earlier Reiki experience needed.</p>
+<p class="lead">One live session<span data-offer> at the offer price of</span><span data-regular hidden> for</span> <span data-price>₹1,999</span>. No earlier Reiki experience needed.</p>
 <p>Prefer to ask something first? WhatsApp <a href="https://wa.me/918523083576">+91 85230 83576</a> or email <a href="mailto:reikishakthi01@gmail.com">reikishakthi01@gmail.com</a>.</p>
 <p class="note">Reiki is a complementary wellbeing practice, not medical treatment. Please keep following your doctor’s advice. Results are not promised.</p></div>
 <div class="card" id="ask" hidden><h3 style="color:#2a1505">Book on WhatsApp</h3><p>Online booking isn’t available right now. Send us a message and we’ll arrange your session.</p><a class="btn" id="ask-link" href="https://wa.me/918523083576" target="_blank" rel="noopener">Message us on WhatsApp</a></div>
@@ -111,14 +125,16 @@
 <label class="f" for="email">Email<input type="email" id="email" autocomplete="email" maxlength="254" required></label></div>
 <label class="bump" for="guide" id="guide-field" hidden><input type="checkbox" id="guide"><img src="/guide-book.webp?v=3" width="280" height="397" alt=""><span><b>Add the Reiki Level 1 guide book for <span id="guide-price">₹299</span></b>An illustrated PDF in English with 26 hand postures and a 21-day practice plan.</span></label>
 <p class="includes">Includes your Reiki Journey card, with your Reiki Level 1 badge after the session.</p>
+<div class="timer" data-timer hidden></div>
 <div class="row total" aria-live="polite"><span>Total</span><strong id="total">₹1,999</strong></div>
+<p class="over" id="over" role="status"></p>
 <p class="error" id="error" role="alert"></p>
 <button class="btn" id="pay" type="submit">Buy now for ₹1,999</button>
 <small>After payment, we contact you on your phone number or email to agree your session time. Level 1 includes 21 days of required daily practice, 78 minutes a day. For ages 18 and over. Bookings can’t be cancelled or refunded once paid. If we cancel, you choose a full refund or a new slot. <a href="https://reikishakthi.com/refund">Refund policy</a></small>
 </form>
 <div class="card" id="done" tabindex="-1" hidden><h3 style="color:#2a1505" id="done-title"></h3><p id="done-text"></p><a class="btn" id="done-guide" hidden>Download your guide book</a><small id="done-note"></small></div></div></section>
 
-<section class="band brown"><div class="in two" style="align-items:start">
+<section class="band brown" id="questions"><div class="in two" style="align-items:start">
 <h2>Questions people ask</h2>
 <div>
 <details open><summary>Do I need any experience?</summary><p>No. Level 1 is the first level of Reiki and is where beginners start.</p></details>
@@ -133,7 +149,7 @@
 <section class="band gold final"><div class="in">
 <h2>Give yourself one hour. Come away with a practice of your own.</h2>
 <ul class="ticks"><li>Your Reiki Level 1 attunement, given live</li><li>Guidance on hand postures and self-practice</li><li>Your Reiki Journey card, with your first badge</li></ul>
-<div class="buy"><span class="was"><span class="sr">Regular price </span><s data-was>₹2,500</s></span><span class="price"><span class="sr">Offer price </span><span data-price>₹1,999</span></span><a class="btn" href="#book">Buy Reiki Level 1 now</a></div>
+<div class="ticket"><div><p class="hook">You’ve read this far. Your hands are ready when you are.</p><div class="timer" data-timer hidden></div></div><div class="stub"><div class="buy"><span class="was"><span class="sr">Regular price </span><s data-was>₹2,500</s></span><span class="price"><span data-price>₹1,999</span></span></div><a class="btn" href="#book">Buy Reiki Level 1 now</a></div></div>
 </div></section>
 </main>
 
@@ -142,6 +158,6 @@
 <nav aria-label="Policies"><a href="https://reikishakthi.com/contact">Contact</a><a href="https://reikishakthi.com/privacy">Privacy</a><a href="https://reikishakthi.com/terms">Terms</a><a href="https://reikishakthi.com/refund">Refunds</a><a href="https://reikishakthi.com/disclaimer">Disclaimer</a></nav>
 <p>This site is not part of or endorsed by Meta, Facebook or Instagram.</p>
 </div></footer>
-<div class="bar"><span>Reiki Level 1<br><b id="bar-total">₹1,999</b> <span class="was"><span class="sr">Regular price </span><s data-was>₹2,500</s></span></span><a class="btn" href="#book">Buy now</a></div>
+<div class="bar"><span><span data-regular>Reiki Level 1</span><span id="bar-timer" hidden>Ends in <span data-timer="short"></span></span><br><b id="bar-total">₹1,999</b> <span class="was"><span class="sr">Regular price </span><s data-was>₹2,500</s></span></span><a class="btn" href="#book">Buy now</a></div>
 </body>
 </html>

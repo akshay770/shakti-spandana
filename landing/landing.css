@@ -2,7 +2,7 @@
 @font-face { font-family: "Anek"; font-weight: 400 800; font-display: swap; src: url("/fonts/anek-kannada.woff2") format("woff2"); unicode-range: U+0951-0952, U+0964-0965, U+0C80-0CF3, U+200C-200D, U+20B9, U+25CC; }
 :root{--deep:#23130b;--brown:#321c11;--lift:#45291a;--gold:#f7b43c;--pale:#ffdc93;--cream:#fff4e3;--text:#eedccb;--line:#6b4a35}
 *{box-sizing:border-box;min-width:0}
-html{scroll-behavior:smooth;scroll-padding-top:16px}
+html{scroll-behavior:smooth;scroll-padding-top:112px}
 body{margin:0;color-scheme:dark;background:var(--deep);color:var(--text);font:17px/1.55 "Anek","Noto Sans Kannada",system-ui,sans-serif;overflow-x:clip;padding-bottom:76px}
 h1,h2,h3,p,ul,ol,dl,dd,figure{margin:0;padding:0}
 h1,h2,h3{color:var(--cream);line-height:1.08;text-wrap:balance}
@@ -20,10 +20,33 @@ a{color:var(--pale)}
 .gold .btn{background:#2a1505;color:var(--cream)}.gold .btn:hover{background:#45291a}
 /* hero */
 header{position:relative;background:var(--brown);overflow:hidden}
-nav{position:absolute;z-index:2;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px max(5vw,18px);background:linear-gradient(#23130be0,#23130b00)}
-nav b{color:var(--cream);font-size:19px}nav a{color:var(--cream);font-size:15px;padding:10px 0}
+/* top bar */
+.top{position:sticky;top:0;z-index:6;background:#2a170ef2;backdrop-filter:blur(10px)}
+.top nav{display:flex;align-items:center;gap:10px 26px;max-width:1232px;min-height:72px;margin:auto;padding:8px max(3vw,14px)}
+.top::after{content:"";display:block;height:1px;background:linear-gradient(90deg,#f7b43c00,#f7b43c 50%,#f7b43c00)}
+.brand{display:flex;align-items:center;gap:12px;margin-right:auto;color:var(--cream);text-decoration:none;white-space:nowrap}
+.brand img{width:54px;height:54px;padding:3px;object-fit:contain;border-radius:50%;background:radial-gradient(circle,#fffaf0,#ffe6b4);box-shadow:0 0 0 2px var(--gold),0 0 18px #f7b43c66}
+.brand span{display:grid;line-height:1.15}
+.brand b{font-size:23px;font-weight:700;background:linear-gradient(100deg,#fff4e3 20%,#f7b43c 45%,#ffdc93 60%,#fff4e3 80%) 0 0/250% 100%;background-clip:text;color:transparent;animation:shine 7s ease-in-out infinite alternate}
+@keyframes shine{to{background-position:100% 0}}
+.brand small{color:var(--pale);font-size:14px}
+.links{display:flex;gap:24px}
+.links a{position:relative;padding:12px 0;color:var(--text);font-size:16px;font-weight:500;text-decoration:none}
+.links a::after{content:"";position:absolute;inset:auto 0 6px;height:2px;border-radius:2px;background:var(--gold);transform:scaleX(0);transform-origin:0 50%;transition:transform .35s cubic-bezier(.2,.7,.2,1)}
+.links a:hover,.links [aria-current]{color:var(--cream)}.links a:hover::after,.links [aria-current]::after{transform:none}
+.site{padding:9px 16px;border:1px solid var(--line);border-radius:999px;color:var(--cream);font-size:15px;font-weight:600;text-decoration:none;white-space:nowrap;transition:border-color .25s}.site:hover{border-color:var(--gold)}
+.btn.small{min-height:46px;padding:8px 22px;font-size:16px}
+.menu-button{display:none;place-content:center;gap:7px;width:46px;height:46px;border:0;border-radius:50%;background:var(--lift);cursor:pointer}
+.menu-button i{width:20px;height:2px;border-radius:2px;background:var(--gold)}
+#menu{position:fixed;inset:80px 12px auto auto;width:min(290px,calc(100vw - 24px));margin:0;padding:10px;border:1px solid var(--line);border-radius:20px;background:var(--deep);box-shadow:0 24px 60px #000a}
+#menu a{display:block;padding:13px 14px;border-radius:12px;color:var(--cream);font-weight:600;text-decoration:none}#menu a:hover{background:var(--lift)}
+.strip{display:block;text-align:center;padding:7px 10px;background:var(--gold);color:#2a1505;font-size:16px;font-weight:600;line-height:1.35;text-decoration:none}
+.strip b,.bar [data-timer]{font-variant-numeric:tabular-nums;font-weight:700}
+.strip:not([hidden])~#menu{top:114px}
+@media(max-width:1060px){.links,.btn.small{display:none}.menu-button{display:grid}.top nav{gap:10px}}
+@media(max-width:800px){.top nav{min-height:62px;padding:6px 14px}.brand{gap:10px}.brand img{width:44px;height:44px}.brand b{font-size:19px}.brand small{font-size:13px}.site{padding:8px 12px;font-size:14px}}
 .hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);min-height:min(700px,max(88vh,600px))}
-.hero>div{padding:104px 32px 56px max(5vw,18px,calc((100vw - 1160px)/2));align-self:center;display:grid;gap:20px;justify-items:start}
+.hero>div{padding:52px 32px 56px max(5vw,18px,calc((100vw - 1160px)/2));align-self:center;display:grid;gap:20px;justify-items:start}
 .hero>figure{order:2;position:relative;overflow:hidden}
 .hero img{position:absolute;inset:-4%;width:108%;height:108%;object-fit:cover;object-position:50% 6%}
 .hero canvas{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
@@ -47,7 +70,7 @@ nav b{color:var(--cream);font-size:19px}nav a{color:var(--cream);font-size:15px;
 .hero>div>:nth-child(2){animation-delay:.12s}.hero>div>:nth-child(3){animation-delay:.24s}.hero>div>:nth-child(4){animation-delay:.36s}
 .btn{position:relative;overflow:hidden;border:0;font-family:inherit;cursor:pointer;transition:transform .25s,background .25s,box-shadow .25s}
 .btn:hover{transform:translateY(-2px);box-shadow:0 10px 26px #0006}.btn:active{transform:scale(.97)}
-.hero .btn::after,#pay::after{content:"";position:absolute;inset:0 auto 0 0;width:34%;background:linear-gradient(90deg,#fff0,#fff8,#fff0);animation:sheen 4.5s ease-in-out infinite}
+.hero .glow::after,#pay::after{content:"";position:absolute;inset:0 auto 0 0;width:34%;background:linear-gradient(90deg,#fff0,#fff8,#fff0);animation:sheen 4.5s ease-in-out infinite}
 #pay::after{opacity:.35}
 .thread{position:fixed;z-index:9;inset:0 0 auto;height:3px;background:var(--gold);transform-origin:0 50%;transform:scaleX(0)}
 @supports (animation-timeline:scroll()){.thread{transform:none;animation:grow linear both;animation-timeline:scroll()}}
@@ -63,7 +86,6 @@ nav b{color:var(--cream);font-size:19px}nav a{color:var(--cream);font-size:15px;
 .chips{display:flex;flex-wrap:wrap;gap:12px;margin:28px 0}
 .chips button{font:inherit;font-weight:600;text-align:left;min-height:50px;padding:10px 20px;border-radius:26px;border:1.5px solid #2a1505;background:none;color:#2a1505;cursor:pointer;transition:background .3s,color .3s,transform .3s cubic-bezier(.3,1.7,.5,1)}
 .chips button:hover{background:#2a15051a}.chips button[aria-pressed=true]{background:#2a1505;color:var(--cream);transform:scale(1.04)}
-.answer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px}.answer p{font-size:21px;font-weight:600;color:#2a1505}
 .gold :focus-visible{outline-color:#2a1505}
 .body-map{display:grid;gap:18px}
 .postures{position:relative;width:100%;max-width:400px;margin:auto;aspect-ratio:5/7;border-radius:24px;overflow:hidden;box-shadow:0 26px 50px #0007}
@@ -101,7 +123,7 @@ details{border-bottom:1px solid var(--line)}
 summary{cursor:pointer;padding:18px 0;color:var(--cream);font-weight:600;font-size:19px;min-height:44px}
 details p{padding:0 0 20px;max-width:64ch}
 footer{background:#180c06;font-size:15px}footer .in{display:grid;gap:18px}
-footer nav{position:static;background:none;padding:0;justify-content:flex-start;flex-wrap:wrap;gap:0 22px}
+footer nav{display:flex;flex-wrap:wrap;gap:0 22px}footer nav a{padding:10px 0}
 .bar{position:fixed;z-index:5;inset:auto 0 0;background:#180c06;border-top:1px solid var(--line);display:flex;justify-content:center;align-items:center;gap:22px;padding:10px 18px}
 .bar span{color:var(--cream);line-height:1.2}.bar b{color:var(--gold);font-size:22px}
 .bar .btn{min-height:48px;padding:8px 24px}
@@ -166,9 +188,9 @@ details{interpolate-size:allow-keywords}details::details-content{height:0;overfl
 .includes{font-size:16px;font-weight:600}
 /* Prices wait for the server, which knows whether to show rupees or dollars. */
 .pricing :is([data-price],[data-was],[data-abroad],[data-india],#total,#bar-total,#pay),.unpriced :is([data-price],[data-was],#bar-total){visibility:hidden}
-.unpriced .for,.abroad [data-india]{display:none}
+.unpriced :is(.split>b,.save),.abroad [data-india]{display:none}
 /* buttons that lead to buying */
-.for{white-space:pre}.after{margin-top:32px}.pairs{display:flex;flex-wrap:wrap;gap:12px}
+.pairs{display:flex;flex-wrap:wrap;gap:12px}
 .cream .ghost{background:none;color:#2a1505;box-shadow:inset 0 0 0 1.5px #2a1505}.cream .ghost:hover{background:#2a15051a}
 .final h2{max-width:20em}.final .price{color:#2a1505}.ticks{list-style:none;display:grid;gap:10px;margin:24px 0 28px;font-size:19px;font-weight:600;color:#2a1505}
 .ticks li{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px}.ticks li::before{content:"";width:9px;height:16px;margin:3px 0 0 7px;border:solid #2a1505;border-width:0 3px 3px 0;transform:rotate(42deg)}
@@ -176,3 +198,46 @@ details{interpolate-size:allow-keywords}details::details-content{height:0;overfl
 /* On very wide screens the photo keeps its size, so the face and hands both fit. */
 @media(min-width:1900px){.hero>figure{max-width:1000px;width:100%}.hero>figure::after{background:linear-gradient(90deg,var(--brown),#321c1100 26%,#321c1100 74%,var(--brown)),linear-gradient(0deg,var(--brown),#321c1100 40%)}}
 @media(max-width:600px){.card .now{display:grid;justify-items:end}}
+/* buttons, each with a line that leads into it */
+.hook{color:var(--cream);font-size:20px;font-weight:600;line-height:1.3;text-wrap:balance}
+.cta{display:grid;gap:14px;justify-items:start}.cta.after{margin-top:32px}
+/* 1. glow: light breathes around it, as it does between the hands */
+.glow{gap:14px;min-height:62px;padding:8px 10px 8px 28px;font-size:20px;background:linear-gradient(100deg,#ffd77f,#f7b43c 55%,#ee9a2b);animation:aura 3.2s ease-in-out infinite}
+.glow:hover{background:linear-gradient(100deg,#ffe3a3,#ffc55a 55%,#f7b43c)}
+@keyframes aura{0%,100%{box-shadow:0 0 0 0 #f7b43c55,0 8px 24px #f7b43c33}50%{box-shadow:0 0 0 10px #f7b43c00,0 8px 34px #f7b43c77}}
+.go{position:relative;flex:none;width:44px;height:44px;border-radius:50%;background:#2a1505;transition:transform .35s cubic-bezier(.3,1.7,.5,1)}
+.go::before{content:"";position:absolute;left:14px;top:16px;width:11px;height:11px;border:solid var(--gold);border-width:3px 3px 0 0;transform:rotate(45deg)}
+.glow:hover .go{transform:translateX(3px)}
+/* 2. split: the action on one side, the price on the other */
+.split{align-items:stretch;padding:0;border-radius:16px;min-height:62px;background:var(--cream);box-shadow:0 0 0 2px var(--gold)}
+.split>span,.split>b{position:relative;display:flex;align-items:center;gap:8px;padding:10px 22px}
+.split>b{background:var(--gold);font-size:22px;white-space:nowrap}.split s{font-size:16px;font-weight:500}
+.split::before{content:"";position:absolute;inset:0;background:var(--gold);transform:scaleX(0);transform-origin:100% 50%;transition:transform .45s cubic-bezier(.2,.7,.2,1)}
+.split:hover{background:var(--cream)}.split:hover::before{transform:none}
+/* 3. ticket: a torn-off stub holds the button */
+.ticket{--stub:300px;display:grid;grid-template-columns:minmax(0,1fr) var(--stub);background:#2a1505;color:var(--text);border-radius:22px;text-align:left;
+mask:radial-gradient(circle 15px at calc(100% - var(--stub)) 0,#0000 97%,#000),radial-gradient(circle 15px at calc(100% - var(--stub)) 100%,#0000 97%,#000);mask-composite:intersect}
+.ticket>div{display:grid;gap:12px;align-content:center;padding:26px 30px}
+.ticket .hook{font-size:23px}.gold .ticket .hook,.gold .ticket p{color:var(--cream)}.gold .ticket p:not(.hook){font-size:17px;font-weight:400;color:var(--text)}
+.ticket .stub{justify-items:center;border-left:2px dashed #f7b43c88}
+.gold .ticket .btn{width:100%;padding:10px 16px;background:var(--gold);color:#2a1505}.gold .ticket .btn:hover{background:var(--pale)}
+.ticket .buy{margin:0;justify-content:center}.gold .ticket .price{color:var(--gold)}.ticket .was{color:var(--text)}
+/* 4. seal: the badge from the Reiki Journey card */
+.cream .seal{gap:14px;padding:8px 28px 8px 8px;min-height:62px;background:#7a2f43;color:#fff;box-shadow:inset 0 0 0 2px var(--gold)}.cream .seal:hover{background:#8d3b4d}
+.seal i{flex:none;display:grid;place-items:center;width:46px;height:46px;padding:8px;border-radius:50%;background:var(--gold);transition:transform .5s cubic-bezier(.3,1.7,.5,1)}.seal:hover i{transform:rotate(-14deg) scale(1.08)}
+.seal svg{fill:#7a2f43}
+.cream .hook{color:#2a1505}
+.save{padding:5px 14px;border-radius:999px;background:#f7b43c26;color:var(--pale);font-weight:600}
+/* countdown to the end of the offer */
+.timer{display:grid;gap:8px;justify-items:start}.timer p{font-size:16px;font-weight:600;color:var(--pale)}
+.timer>div{display:flex;gap:8px}
+.timer span{display:grid;justify-items:center;min-width:66px;padding:8px 6px 6px;border-radius:12px;background:#180c06;box-shadow:inset 0 0 0 1px var(--line);color:var(--text);font-size:14px;line-height:1.2;overflow:hidden}
+.timer b{font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--gold)}
+.card .timer{justify-items:stretch}.card .timer p{color:#7a3f00}.card .timer span{flex:1;background:#2a1505;box-shadow:none}
+.bar>span>span{font-size:15px}
+@media(max-width:800px){
+.hero .cta{width:100%}
+.ticket{--stub:112px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto var(--stub);mask:radial-gradient(circle 13px at 0 calc(100% - var(--stub)),#0000 97%,#000),radial-gradient(circle 13px at 100% calc(100% - var(--stub)),#0000 97%,#000);mask-composite:intersect}
+.ticket>div{padding:22px 20px}.ticket .stub{border-left:0;border-top:2px dashed #f7b43c88}.ticket:has(.price){--stub:158px}}
+@media(max-width:420px){.cta{width:100%;justify-items:stretch}.glow{justify-content:space-between}main .split{width:100%}.split>span{flex:1;justify-content:center;padding:10px 12px}.split>b{padding:10px 14px}.timer,.timer>div{width:100%}.timer span{flex:1;min-width:0}}
+.over{color:#7a3f00;font-weight:600}.over:empty{display:none}

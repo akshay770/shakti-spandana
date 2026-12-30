@@ -106,8 +106,17 @@ function loadRazorpay() {
   });
 }
 
+// The opening time tells the server when this visitor's five minutes began, also without cookies.
+const opening = () => (offer?.opening ? { "X-Level-One-Opening": offer.opening } : {});
+
+async function loadOffer() {
+  const response = await fetch("/api/level-1", { headers: opening() });
+  if (!response.ok) throw new Error();
+  return response.json();
+}
+
 async function post(url, body) {
-  const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...opening() }, body: JSON.stringify(body) });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
   return result;
@@ -118,12 +127,14 @@ async function startPayment(event) {
   const button = $("pay");
   $("error").textContent = "";
   button.disabled = true;
+  // The price at the moment of pressing counts, even if the time runs out while the payment window opens.
+  const purchase = {
+    customer: { name: $("name").value, email: $("email").value, phone: $("phone").value },
+    levelOne: { guideBook: $("guide").checked, ad, currency: offer.currency, price: total() },
+  };
   try {
+    const order = await post("/api/checkout", purchase);
     await loadRazorpay();
-    const order = await post("/api/checkout", {
-      customer: { name: $("name").value, email: $("email").value, phone: $("phone").value },
-      levelOne: { guideBook: $("guide").checked, ad, currency: offer.currency },
-    });
     let paid = false;
     const payment = new window.Razorpay({
       key: order.keyId,
@@ -180,11 +191,82 @@ async function finishPayment(payment) {
   }
 }
 
+function showPrices() {
+  const { offerPrice, regularPrice } = offer;
+  for (const element of document.querySelectorAll("[data-price]")) element.textContent = money(offerPrice);
+  for (const element of document.querySelectorAll("[data-was]")) {
+    if (regularPrice) element.textContent = money(regularPrice);
+    (element.closest(".was") || element).hidden = !regularPrice;
+  }
+  for (const element of document.querySelectorAll("[data-save]")) {
+    element.hidden = !regularPrice;
+    if (regularPrice) element.textContent = `You save ${money(regularPrice - offerPrice)}`;
+  }
+  for (const element of document.querySelectorAll("[data-offer]")) element.hidden = !regularPrice;
+  for (const element of document.querySelectorAll("[data-regular]")) element.hidden = Boolean(regularPrice) && !element.closest(".bar");
+  $("bar-total").textContent = money(offerPrice);
+  startCountdown();
+}
+
+// Counts down this visitor's five minutes at the offer price. Afterwards nothing of it shows.
+let countdown = 0;
+function startCountdown() {
+  clearInterval(countdown);
+  const running = Boolean(offer.offerEndsAt);
+  const long = document.querySelectorAll('[data-timer=""]');
+  for (const element of [...long, $("strip"), $("bar-timer")]) element.hidden = !running;
+  document.querySelector(".bar [data-regular]").hidden = running;
+  if (!running) return;
+  const end = offer.offerEndsAt;
+  const ahead = offer.now - Date.now();
+  for (const element of long) {
+    element.replaceChildren(Object.assign(document.createElement("p"), { textContent: `Goes to ${money(offer.regularPrice)} in` }));
+    const row = Object.assign(document.createElement("div"), { ariaHidden: "true" });
+    for (const name of ["minutes", "seconds"]) {
+      const cell = document.createElement("span");
+      cell.append(document.createElement("b"), name);
+      row.append(cell);
+    }
+    element.append(row);
+  }
+  const tick = () => {
+    const left = Math.ceil((end - Date.now() - ahead) / 1000);
+    if (left <= 0) {
+      clearInterval(countdown);
+      endOffer();
+      return;
+    }
+    const parts = [Math.floor(left / 60), left % 60].map((part) => String(part).padStart(2, "0"));
+    for (const element of long) {
+      element.querySelectorAll("b").forEach((cell, index) => {
+        if (cell.textContent === parts[index]) return;
+        cell.textContent = parts[index];
+        if (!calm.matches) cell.animate([{ transform: "translateY(-35%)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "ease-out" });
+      });
+    }
+    for (const element of document.querySelectorAll('[data-timer="short"]')) element.textContent = parts.join(":");
+  };
+  countdown = setInterval(tick, 1000);
+  tick();
+}
+
+// The server decides the price, so the page asks it again. The customer's details stay filled in.
+async function endOffer() {
+  try {
+    const next = await loadOffer();
+    if (!next.service) throw new Error();
+    offer = next;
+    showPrices();
+    renderTotal();
+    if (!offer.regularPrice) $("over").textContent = `Your 5 minutes are over, so Level 1 is now ${money(offer.offerPrice)}.`;
+  } catch {
+    setTimeout(endOffer, 5000);
+  }
+}
+
 async function start() {
   try {
-    const response = await fetch("/api/level-1");
-    if (!response.ok) throw new Error();
-    offer = await response.json();
+    offer = await loadOffer();
   } catch {
     document.body.classList.replace("pricing", "unpriced");
     showWhatsapp();
@@ -193,12 +275,7 @@ async function start() {
   const { service } = offer;
   renderHealers(offer.healers);
   if (service) {
-    for (const element of document.querySelectorAll("[data-price]")) element.textContent = money(offer.offerPrice);
-    for (const element of document.querySelectorAll("[data-was]")) {
-      if (offer.regularPrice) element.textContent = money(offer.regularPrice);
-      element.parentElement.hidden = !offer.regularPrice;
-    }
-    $("bar-total").textContent = money(offer.offerPrice);
+    showPrices();
     if (offer.currency !== "INR") {
       document.body.classList.add("abroad");
       showHeadline(false); // No Kannada abroad.
