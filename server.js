@@ -15,6 +15,7 @@ const multer = require("multer");
 const sharp = require("sharp");
 const { visitorAddress, visitorCountry } = require("./lib/country");
 const { sendBookingEmail, sendLevelOneEmail, sendWorkshopEmail } = require("./lib/email");
+const { sendMetaEvent, visitDetails } = require("./lib/meta");
 const db = require("./lib/store");
 const { ALL_TIMES, PACKAGE_TIMES, addDays, availableSlots } = require("./lib/booking-schedule");
 const {
@@ -869,7 +870,37 @@ app.get("/api/admin/settings", requireAdmin, (req, res) => {
     razorpay: razorpayStatus(),
     delhivery: delhiveryStatus(),
     guideBook: guideBookStatus(),
+    meta: metaStatus(),
   });
+});
+
+// Never includes the access token itself.
+function metaStatus() {
+  return { pixelId: siteConfig().pixelId, connected: Boolean(savedSetting("meta_token")), lastSentAt: savedSetting("meta_last_sent"), problem: metaProblem };
+}
+
+app.put("/api/admin/meta", requireAdmin, async (req, res) => {
+  const { pixelId } = siteConfig();
+  if (!pixelId) throw httpError(400, "Set META_PIXEL_ID on the server first.");
+  const token = requireText(req.body && req.body.token, "Access token", 1000);
+  if (/\s/.test(token)) throw httpError(400, "The access token cannot contain spaces.");
+  try {
+    // Shows in Events Manager under its own name, so it never counts as a purchase.
+    await sendMetaEvent({ token, pixelId }, {
+      event_name: "ServerConnected",
+      event_time: Math.floor(Date.now() / 1000),
+      event_id: crypto.randomUUID(),
+      event_source_url: `https://${landingHost}/`,
+      user_data: visitDetails(req, visitorAddress(req)),
+    });
+  } catch (error) {
+    console.error(`Meta connection check failed: ${error.message}`);
+    throw httpError(400, error.refused ? `Meta did not accept this token: ${error.message}` : "Meta could not be reached. Please try again in a few minutes.");
+  }
+  saveSettings({ meta_token: token });
+  metaProblem = "";
+  sendMetaPurchases();
+  res.json({ meta: metaStatus() });
 });
 
 function guideBookStatus() {
@@ -1279,7 +1310,7 @@ app.get("/api/admin/orders", requireAdmin, (req, res) => {
   const rows = db.prepare("SELECT * FROM orders ORDER BY created_at DESC LIMIT 200").all();
   const getItems = db.prepare("SELECT name, quantity FROM order_items WHERE order_id = ?");
   // The token itself stays here; the link is included only once the order is paid.
-  const orders = rows.map(({ guide_book_token: token, ...order }) => ({
+  const orders = rows.map(({ guide_book_token: token, meta_visit: visit, ...order }) => ({
     ...order,
     guide_book_path: token ? guideBookPath(order.id) : null,
     items: order.level_one_name
@@ -1537,8 +1568,8 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     db.prepare(`
       INSERT INTO orders
         (id, razorpay_order_id, customer_name, email, phone, address_json, amount_paise, shipping_fee_paise,
-          level_one_name, guide_book_paise, guide_book_token, ad_name, currency, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          level_one_name, guide_book_paise, guide_book_token, ad_name, meta_visit, currency, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       internalId,
       providerOrder.id,
@@ -1552,6 +1583,7 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
       levelOne ? levelOne.guideBookPrice : 0,
       levelOne && levelOne.guideBook ? crypto.randomBytes(24).toString("base64url") : null,
       levelOne ? levelOne.ad : null,
+      levelOne && siteConfig().pixelId ? JSON.stringify(visitDetails(req, visitorAddress(req))) : null,
       currency,
       createdAt,
     );
@@ -1700,7 +1732,10 @@ async function processCapturedPayment(orderId, paymentId) {
     ? await deliverBookingEmail(order.id)
     : null;
   if (workshopBooking) await deliverWorkshopEmail(order.id);
-  if (order.level_one_name) await deliverLevelOneEmail(order.id);
+  if (order.level_one_name) {
+    markPaidForMeta(order.id);
+    await deliverLevelOneEmail(order.id);
+  }
   let shipmentStatus = items.length ? (finalized.hasStock ? "pending" : "needs_review") : "not_required";
   if (items.length && finalized.hasStock) {
     const shipment = await submitShipment(order.id);
@@ -1749,6 +1784,56 @@ app.use((error, req, res, next) => {
 // Finds payments from customers who paid but closed the page before it could tell us.
 const recheckMs = (Number(process.env.PAYMENT_RECHECK_SECONDS) || 300) * 1000;
 let recheckCount = 0;
+// Reports paid Level 1 purchases to Meta. It runs beside the order and never holds it up: what fails is tried again
+// with the payment recheck, for the 7 days that Meta accepts.
+let metaProblem = "";
+let sendingToMeta = false;
+async function sendMetaPurchases() {
+  const { pixelId } = siteConfig();
+  const token = savedSetting("meta_token");
+  if (!pixelId || !token || sendingToMeta) return;
+  sendingToMeta = true;
+  try {
+    const waiting = db.prepare(`
+      SELECT id, amount_paise, currency, ad_name, meta_visit FROM orders
+      WHERE meta_visit IS NOT NULL AND status IN ('paid', 'paid_review') ORDER BY created_at LIMIT 50
+    `).all();
+    for (const order of waiting) {
+      const { paidAt, ...visit } = JSON.parse(order.meta_visit);
+      await sendMetaEvent({ token, pixelId }, {
+        event_name: "Purchase",
+        event_time: Math.floor((paidAt || Date.now()) / 1000),
+        event_id: order.id, // The Pixel sends the same ID.
+        event_source_url: `https://${landingHost}/${order.ad_name ? `?ad=${order.ad_name}` : ""}`,
+        user_data: visit,
+        custom_data: { value: order.amount_paise / 100, currency: order.currency },
+      });
+      db.prepare("UPDATE orders SET meta_visit = NULL WHERE id = ?").run(order.id);
+      saveSettings({ meta_last_sent: new Date().toISOString() });
+      metaProblem = "";
+    }
+  } catch (error) {
+    metaProblem = error.message;
+    console.error(`Purchase report to Meta failed: ${error.message}`);
+  } finally {
+    sendingToMeta = false;
+  }
+}
+
+function markPaidForMeta(orderId) {
+  try {
+    db.prepare("UPDATE orders SET meta_visit = json_set(meta_visit, '$.paidAt', ?) WHERE id = ? AND meta_visit IS NOT NULL").run(Date.now(), orderId);
+    sendMetaPurchases();
+  } catch (error) {
+    console.error(`Purchase report to Meta failed: ${error.message}`);
+  }
+}
+
+function forgetOldVisits() {
+  db.prepare("UPDATE orders SET meta_visit = NULL WHERE meta_visit IS NOT NULL AND created_at < ?")
+    .run(new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString());
+}
+
 async function recoverRazorpayPayments() {
   if (!razorpayConfigured()) return;
   // Recent orders are checked every time, older ones about once an hour, for a day.
@@ -1771,6 +1856,8 @@ async function recoverRazorpayPayments() {
 let recheckTimer;
 function scheduleRecheck() {
   recheckTimer = setTimeout(() => recoverRazorpayPayments()
+    .then(forgetOldVisits)
+    .then(sendMetaPurchases)
     .catch((error) => console.error(`Payment recheck failed: ${error.message}`))
     .finally(scheduleRecheck), recheckMs);
 }
