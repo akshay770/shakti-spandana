@@ -7,7 +7,7 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 
 const port = 34000 + Math.floor(Math.random() * 4000);
-const base = `http://127.0.0.1:${port}`;
+let base = `http://127.0.0.1:${port}`;
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "shakti-test-"));
 const keySecret = "fake-secret";
 let server;
@@ -67,6 +67,8 @@ async function startServer(serverPort, name, env) {
       PORT: String(serverPort),
       DB_FILE: path.join(directory, `${name}.sqlite`),
       UPLOADS_DIR: path.join(directory, "uploads"),
+      LANDING_HOST: "localhost",
+      GUIDE_BOOK_FILE: path.join(directory, `${name}-guide-book.pdf`),
       ADMIN_PASSWORD: "test-password",
       SESSION_SECRET: "test-session-secret",
       RAZORPAY_KEY_ID: "rzp_test_abcdef123",
@@ -407,4 +409,63 @@ test("deleting removes a record everywhere but keeps past orders", async () => {
   cookie = "";
   assert.equal((await call("POST", "/api/admin/products/1/delete")).status, 401);
   cookie = signedIn;
+});
+
+test("the Level 1 page sells the guide book with the session and gives it only to paid orders", async (context) => {
+  // Its own server, because the shared one is close to the checkout rate limit by now.
+  const mainBase = base;
+  const other = await startServer(port + 4002, "level-1");
+  base = `http://127.0.0.1:${port + 4002}`;
+  context.after(async () => {
+    base = mainBase;
+    await stopServer(other);
+  });
+  await call("POST", "/api/admin/login", { password: "test-password" });
+  const landing = `http://localhost:${port + 4002}`;
+  assert.match(await (await fetch(`${landing}/?ad=offer-kn`)).text(), /Begin your Reiki journey/);
+  assert.doesNotMatch(await (await fetch(`${base}/`)).text(), /Begin your Reiki journey/, "the main site is unchanged");
+  assert.equal((await fetch(`${base}/landing.js`)).status, 404, "only at its own address");
+  for (const page of ["/admin", "/terms", "/index.js"]) {
+    const response = await fetch(landing + page, { redirect: "manual" });
+    assert.equal(response.headers.get("location"), `https://reikishakthi.com${page}`);
+  }
+  assert.equal((await fetch(`${landing}/site-config.js`)).status, 200);
+  const service = (await upload("POST", "/api/admin/services", {
+    name: "Reiki Level 1 Initiation", description: "Attunement", durationMinutes: 60, price: 1999, active: true,
+  })).body.service;
+  const { id, name, title, bio } = (await call("GET", "/api/healers")).body.healers.find((healer) => healer.name === "Bhagyashree");
+  await call("PUT", `/api/admin/healers/${id}`, { name, title, bio, active: true, serviceIds: [service.id], slotTimes: ["12:00"] });
+  const founder = (await call("GET", "/api/level-1")).body.healers[0];
+  assert.equal(founder.name, "Bhagyashree");
+  const booking = { ...bookingIn(20), serviceId: service.id, healerId: founder.id };
+
+  assert.equal((await call("GET", "/api/level-1")).body.guideBookPricePaise, null, "not offered before the PDF is on the server");
+  assert.equal((await call("POST", "/api/checkout", { customer, booking, guideBook: true })).status, 409);
+
+  fs.writeFileSync(path.join(directory, "level-1-guide-book.pdf"), "%PDF-1.7 book");
+  const offer = (await call("GET", "/api/level-1")).body;
+  assert.equal(offer.service.id, service.id);
+  assert.equal(offer.guideBookPricePaise, 29900);
+
+  assert.equal((await call("POST", "/api/checkout", { customer, booking: bookingIn(21), guideBook: true })).status, 400, "only with Level 1");
+  const order = await call("POST", "/api/checkout", { customer, booking, guideBook: true, ad: "offer-kn" });
+  assert.equal(order.status, 201);
+  assert.equal(order.body.amount, 199900 + 29900);
+  const saved = async () => (await call("GET", "/api/admin/orders")).body.orders.find((item) => item.id === order.body.internalOrderId);
+  assert.equal((await saved()).guide_book_path, null, "no link before payment");
+  assert.ok(!JSON.stringify(order.body).includes("guide"));
+
+  const paid = await pay(order.body, "pay_guide");
+  assert.equal(paid.body.status, "paid");
+  const download = await fetch(base + paid.body.guideBookPath);
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get("content-disposition"), /Reiki-Level-1-Guide-Book\.pdf/);
+  assert.equal(await download.text(), "%PDF-1.7 book");
+  assert.equal((await saved()).guide_book_path, paid.body.guideBookPath);
+  assert.equal((await saved()).ad_name, "offer-kn");
+  assert.equal((await fetch(`${base}/guide-book/wrong`)).status, 404);
+
+  const plain = await call("POST", "/api/checkout", { customer, booking: { ...bookingIn(24), serviceId: service.id, healerId: founder.id }, ad: "<b>" });
+  assert.equal(plain.body.amount, 199900);
+  assert.equal((await pay(plain.body, "pay_plain")).body.guideBookPath, null);
 });

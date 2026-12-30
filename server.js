@@ -41,6 +41,13 @@ const publicDirectory = path.join(root, "public");
 const uploadsDirectory = process.env.UPLOADS_DIR ? path.resolve(process.env.UPLOADS_DIR) : path.join(root, "data", "uploads");
 const bookingHoldMinutes = 15;
 const flatShippingPaise = 9900;
+// The paid PDF. It stays outside public/ and uploads/ and is only sent for a paid order.
+const guideBookFile = process.env.GUIDE_BOOK_FILE ? path.resolve(process.env.GUIDE_BOOK_FILE) : path.join(root, "data", "guide-book.pdf");
+const guideBookPricePaise = 29900;
+// The Reiki Level 1 landing page for ads has its own address and its own folder; the main site does not show it.
+const landingDirectory = path.join(root, "landing");
+const landingHost = (process.env.LANDING_HOST || "app.reikishakthi.com").toLowerCase();
+const siteUrl = (process.env.SITE_URL || "https://reikishakthi.com").replace(/\/+$/, "");
 const allowedCategories = new Set(["crystals", "books", "reiki"]);
 const allowedImageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
 
@@ -343,6 +350,34 @@ function parseAddon(booking, input, healer) {
   return { ...addon, date, startsAt: `${date}T${time}` };
 }
 
+// The Level 1 initiation is found by its name in Admin, for example "Reiki Level 1 Initiation".
+function isLevelOne(service) {
+  return /\blevel\s*1\b/i.test(service.name);
+}
+
+function guideBookReady() {
+  return fs.existsSync(guideBookFile);
+}
+
+// The guide book is sold only together with the Level 1 session.
+function parseGuideBook(value, booking) {
+  if (value === undefined || value === false) return false;
+  if (value !== true) throw httpError(400, "Guide book must be true or false.");
+  if (!booking || !isLevelOne(booking)) throw httpError(400, "The guide book is sold with the Reiki Level 1 session.");
+  if (!guideBookReady()) throw httpError(409, "The guide book is not available right now. Untick it to continue.");
+  return true;
+}
+
+// Which ad brought the customer, from the landing page address. Only a short plain name is kept.
+function parseAdName(value) {
+  return typeof value === "string" && /^[a-z0-9-]{1,40}$/.test(value) ? value : null;
+}
+
+function guideBookPath(orderId) {
+  const order = db.prepare("SELECT guide_book_token FROM orders WHERE id = ? AND status IN ('paid', 'paid_review')").get(orderId);
+  return order && order.guide_book_token ? `/guide-book/${order.guide_book_token}` : null;
+}
+
 function bookingPricePaise(booking) {
   return booking ? booking.price_paise + (booking.addon ? booking.addon.price_paise : 0) : 0;
 }
@@ -632,6 +667,22 @@ const checkoutLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+const landingFiles = express.static(landingDirectory, {
+  maxAge: "1h",
+  setHeaders(res, filePath) {
+    if (filePath.endsWith(".html")) res.setHeader("Cache-Control", "no-cache");
+  },
+});
+// What the landing page shares with the main site. Any other address there goes to the main site.
+const landingShared = /^\/(api\/(?!admin)|images\/|fonts\/|uploads\/|icons\/|guide-book\/|site\.js$|site-config\.js$|favicon\.ico$)/;
+app.use((req, res, next) => {
+  if (req.hostname !== landingHost) return next();
+  return landingFiles(req, res, (error) => {
+    if (error || landingShared.test(req.path)) return next(error);
+    return res.redirect(302, siteUrl + req.path);
+  });
+});
+
 app.get("/logo.png", (req, res) => {
   res.sendFile(path.join(root, "Shakti Spandana Spiritual Lotus Emblem.png"));
 });
@@ -670,6 +721,30 @@ const policyPages = ["privacy", "terms", "refund", "shipping", "contact", "discl
 for (const page of policyPages) {
   app.get(`/${page}`, (req, res) => res.sendFile(path.join(publicDirectory, "pages", `${page}.html`)));
 }
+
+app.get("/api/level-1", (req, res) => {
+  const service = db.prepare("SELECT * FROM services WHERE active = 1 AND days = 1 ORDER BY id").all().find(isLevelOne);
+  const healers = service
+    ? db.prepare("SELECT * FROM healers WHERE active = 1 ORDER BY id").all().filter((healer) => healerOffers(healer, service.id))
+    : [];
+  // The founder is preselected on the page, which picks the first healer.
+  healers.sort((a, b) => (b.name === "Bhagyashree") - (a.name === "Bhagyashree"));
+  res.json({
+    service: service ? publicService(service) : null,
+    healers: healers.map(publicHealer),
+    guideBookPricePaise: guideBookReady() ? guideBookPricePaise : null,
+    onlinePaymentReady: razorpayReady(),
+  });
+});
+
+// The token is random and is given out only after payment.
+app.get("/guide-book/:token", (req, res) => {
+  const order = db.prepare("SELECT 1 FROM orders WHERE guide_book_token = ? AND status IN ('paid', 'paid_review')").get(req.params.token);
+  if (!order || !guideBookReady()) return res.status(404).type("text").send("This guide book link is not valid. Please contact us for help.");
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  return res.download(guideBookFile, "Reiki-Level-1-Guide-Book.pdf");
+});
 
 app.get("/api/health", (req, res) => res.json({ status: "ok" }));
 
@@ -1128,8 +1203,10 @@ for (const [table, label] of [["products", "Product"], ["services", "Session"], 
 app.get("/api/admin/orders", requireAdmin, (req, res) => {
   const rows = db.prepare("SELECT * FROM orders ORDER BY created_at DESC LIMIT 200").all();
   const getItems = db.prepare("SELECT name, quantity FROM order_items WHERE order_id = ?");
-  const orders = rows.map((order) => ({
+  // The token itself stays here; the link is included only once the order is paid.
+  const orders = rows.map(({ guide_book_token: token, ...order }) => ({
     ...order,
+    guide_book_path: token ? guideBookPath(order.id) : null,
     items: getItems.all(order.id),
   }));
   const bookings = db.prepare(`
@@ -1190,7 +1267,7 @@ app.post("/api/admin/orders/:id/ship", requireAdmin, async (req, res) => {
 
 async function deliverBookingEmail(orderId) {
   const booking = db.prepare(`
-    SELECT b.*, o.customer_name, o.email
+    SELECT b.*, o.customer_name, o.email, o.guide_book_token
     FROM bookings b
     JOIN orders o ON o.id = b.order_id
     WHERE b.order_id = ?
@@ -1309,6 +1386,7 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     : [];
   const booking = req.body && req.body.booking ? parseManualBooking(req.body.booking) : null;
   const workshop = parseWorkshopBooking(req.body && req.body.workshop);
+  const guideBook = parseGuideBook(req.body && req.body.guideBook, booking);
   // Lets a customer who closed the payment window try again for the slot they are already holding.
   const previousOrderId = optionalText(req.body && req.body.previousOrderId, "Previous order", 50);
   if (workshop && (items.length || booking)) throw httpError(400, "Book a workshop on its own.");
@@ -1320,6 +1398,7 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     items.reduce((total, item) => total + item.price_paise * item.quantity, 0) +
     shippingFeePaise +
     bookingPricePaise(booking) +
+    (guideBook ? guideBookPricePaise : 0) +
     (workshop ? workshop.pricePaise : 0);
   if (amountPaise < 100) throw httpError(400, "The order amount must be at least ₹1.");
 
@@ -1364,8 +1443,9 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     if (workshop) ensureWorkshopSeats(workshop);
     db.prepare(`
       INSERT INTO orders
-        (id, razorpay_order_id, customer_name, email, phone, address_json, amount_paise, shipping_fee_paise, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (id, razorpay_order_id, customer_name, email, phone, address_json, amount_paise, shipping_fee_paise,
+          guide_book_paise, guide_book_token, ad_name, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       internalId,
       providerOrder.id,
@@ -1375,6 +1455,9 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
       address ? JSON.stringify(address) : null,
       amountPaise,
       shippingFeePaise,
+      guideBook ? guideBookPricePaise : 0,
+      guideBook ? crypto.randomBytes(24).toString("base64url") : null,
+      parseAdName(req.body.ad),
       createdAt,
     );
     const addItem = db.prepare(`
@@ -1544,7 +1627,8 @@ app.post("/api/payments/verify", checkoutLimiter, async (req, res) => {
   if (!isValidRazorpaySignature(orderId, paymentId, signature)) {
     throw httpError(400, "Payment signature could not be verified.");
   }
-  res.json(await processCapturedPayment(orderId, paymentId));
+  const result = await processCapturedPayment(orderId, paymentId);
+  res.json({ ...result, guideBookPath: guideBookPath(result.orderId) });
 });
 
 app.use("/api/admin", requireAdmin);

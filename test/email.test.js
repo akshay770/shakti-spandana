@@ -69,3 +69,9 @@ test("lists an add-on package in the confirmation", () => {
   assert.match(text, /16 January 2027/);
   assert.match(text, /for 7 days/);
 });
+
+test("includes the guide book link only when it was bought", () => {
+  const booking = { customer_name: "Shree", service_name: "Reiki Level 1 Initiation", starts_at: "2027-01-15T12:00", duration_minutes: 60, status: "confirmed", order_id: "order-1" };
+  assert.doesNotMatch(bookingEmailContent(booking).text, /guide-book/);
+  assert.match(bookingEmailContent({ ...booking, guide_book_token: "abc" }).text, /https:\/\/reikishakthi\.com\/guide-book\/abc/);
+});

@@ -41,6 +41,14 @@ A session can offer a package as an add-on (**Admin → Reiki sessions → Add-o
 
 Set `WHATSAPP_NUMBER` (digits with country code, for example `919876543210`) to show the floating WhatsApp button, which opens a chat with the message "REIKI". Set `META_PIXEL_ID` to load the Meta Pixel on every page. It sends PageView, Contact (a WhatsApp tap), InitiateCheckout (the payment window opens) and Purchase (only after the server has verified the payment, with the amount in INR).
 
+## Reiki Level 1 landing page
+
+The page for ads is in `landing/` and is served only at `LANDING_HOST` (default `app.reikishakthi.com`). The main site's pages do not change. It runs in the same server, so it shares the booking calendar, Razorpay and the Meta Pixel. To put it online, point the `app` DNS record at this server and add the address to the reverse proxy with HTTPS, passing the `Host` header through.
+
+It books the active session with "Level 1" in its name, at the price set in Admin, with Bhagyashree preselected. Link each ad to `https://app.reikishakthi.com/?ad=name`; the names and headlines are in `ADS` in `landing/landing.js`.
+
+The ₹299 guide book checkbox appears once the PDF is at `data/guide-book.pdf` (or `GUIDE_BOOK_FILE`). Never commit the PDF: this repository is public. Buyers get a private download link after payment and in the booking email, which uses `SITE_URL`.
+
 ## Policy pages
 
 `/privacy`, `/terms`, `/refund`, `/shipping`, `/contact` and `/disclaimer` are in `public/pages/`, in English and Kannada, linked from the footer.
