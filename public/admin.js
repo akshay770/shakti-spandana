@@ -136,7 +136,7 @@ function orderCard(order) {
   return `
     <article class="admin-item">
       <div>
-        <h3>${adminEscape(order.customer_name)} ${statusPill(orderStatus[order.status] || [adminEscape(order.status), "muted"])}</h3>
+        <h3>${adminEscape(order.customer_name)} ${statusPill(orderStatus[order.status] || [adminEscape(order.status), "muted"])}${order.is_test ? ` ${statusPill(["Test purchase", "muted"])}` : ""}</h3>
         <p>${items || (booking ? `${adminEscape(booking.service_name)}, ${formatSession(booking.starts_at)}` : workshop ? `Workshop: ${adminEscape(workshop.workshop_title)}, ${workshop.seats} seat${workshop.seats > 1 ? "s" : ""}` : "Reiki session")}</p>
         <p><strong>${adminCurrency(order.amount_paise, order.currency)}</strong>${address ? ` (${order.shipping_fee_paise ? `includes ${adminCurrency(order.shipping_fee_paise)} shipping` : "no shipping fee added"})` : ""}</p>
         ${address ? `<p>${adminEscape(address.address)}, ${adminEscape(address.city)}, ${adminEscape(address.state)} ${adminEscape(address.pincode)}</p>` : ""}
@@ -891,6 +891,19 @@ document.querySelector("#meta-form").addEventListener("submit", async (event) =>
     setFormMessage(form, error.message);
   } finally {
     button.disabled = false;
+  }
+});
+
+document.querySelector("#test-purchase-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  try {
+    const { url, minutes } = await adminFetch("/api/admin/test-purchase", { method: "POST" });
+    const until = new Date(Date.now() + minutes * 60000).toLocaleTimeString("en-IN", { timeStyle: "short" });
+    document.querySelector("#test-purchase-link").innerHTML = `<a href="${adminEscape(url)}" target="_blank" rel="noopener">Open the ₹1 test page</a> (works until ${until})`;
+    setFormMessage(form, "");
+  } catch (error) {
+    setFormMessage(form, error.message);
   }
 });
 
