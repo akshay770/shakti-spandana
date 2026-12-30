@@ -345,6 +345,7 @@ async function loadSettings() {
     renderRazorpayStatus();
     renderDelhiveryStatus();
     renderGuideBookStatus();
+    renderMetaStatus();
     renderOrders();
     renderOverview();
   } catch (error) {
@@ -374,6 +375,16 @@ function renderDelhiveryStatus() {
     : delhivery.mode === "test"
       ? `${statusPill(["Test mode", "action"])} This is a test token, so nothing is really picked up. Add your live token when you are ready.`
       : `${statusPill(["Connected", "good"])} Paid orders are sent to Delhivery automatically.`;
+}
+
+function renderMetaStatus() {
+  const { pixelId, connected, lastSentAt, problem } = settings.meta;
+  const last = lastSentAt ? ` Last purchase reported ${new Date(lastSentAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}.` : "";
+  document.querySelector("#meta-status").innerHTML = !connected
+    ? `${statusPill(["Not connected", "action"])} Level 1 purchases reach Meta only from the buyer's browser${pixelId ? `, with Pixel ${adminEscape(pixelId)}` : ""}.`
+    : problem
+      ? `${statusPill(["Not working", "action"])} The last report failed: ${adminEscape(problem)} It is tried again every few minutes.${last}`
+      : `${statusPill(["Connected", "good"])} Paid Level 1 purchases are reported to Pixel ${adminEscape(pixelId)}, without names, emails or phone numbers.${last}`;
 }
 
 function renderGuideBookStatus() {
@@ -856,6 +867,26 @@ document.querySelector("#delhivery-form").addEventListener("submit", async (even
     renderOrders();
     setFormMessage(form, "");
     showAdminToast("Delhivery is connected.");
+  } catch (error) {
+    setFormMessage(form, error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.querySelector("#meta-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector("button[type=submit]");
+  setFormMessage(form, "Checking with Meta…");
+  button.disabled = true;
+  try {
+    const result = await adminFetch("/api/admin/meta", { method: "PUT", body: JSON.stringify({ token: form.elements.token.value.trim() }) });
+    settings.meta = result.meta;
+    renderMetaStatus();
+    form.reset();
+    setFormMessage(form, "");
+    showAdminToast("Meta is connected.");
   } catch (error) {
     setFormMessage(form, error.message);
   } finally {
