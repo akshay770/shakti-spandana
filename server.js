@@ -45,11 +45,12 @@ const flatShippingPaise = 9900;
 // The paid PDF. It stays outside public/ and uploads/ and is only sent for a paid order.
 const guideBookFile = process.env.GUIDE_BOOK_FILE ? path.resolve(process.env.GUIDE_BOOK_FILE) : path.join(root, "data", "guide-book.pdf");
 const guideBookPricePaise = 29900;
-// Visitors outside India pay in US dollars. These are in cents.
+// Everyone sees rupees unless LANDING_DOLLARS=true. Then visitors outside India pay in US dollars. These are in cents.
+const landingDollars = process.env.LANDING_DOLLARS === "true";
 const levelOneDollarCents = 1900;
 const guideBookDollarCents = 400;
 // The offer price on the Level 1 landing page. The main site keeps charging the price set in Admin.
-const levelOneOfferPaise = 159900;
+const levelOneOfferPaise = 199900;
 // The Reiki Level 1 landing page for ads has its own address and its own folder; the main site does not show it.
 const landingDirectory = path.join(root, "landing");
 const landingHost = (process.env.LANDING_HOST || "app.reikishakthi.com").toLowerCase();
@@ -366,10 +367,10 @@ function guideBookReady() {
   return fs.existsSync(guideBookFile);
 }
 
-// What this visitor pays on the landing page, in paise or cents. Rupees in India, or when the country is not known.
+// What this visitor pays on the landing page, in paise or cents. Rupees, except abroad when dollars are turned on.
 // There is no regular price in dollars to strike through.
 function levelOnePrices(req, service) {
-  if ((visitorCountry(req) || "IN") !== "IN") {
+  if (landingDollars && (visitorCountry(req) || "IN") !== "IN") {
     return { currency: "USD", offerPrice: levelOneDollarCents, regularPrice: null, guideBookPrice: guideBookDollarCents };
   }
   return {
