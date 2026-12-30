@@ -72,6 +72,11 @@ const imageUpload = multer({
   },
 });
 
+const guideBookUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 25 * 1024 * 1024, files: 1, parts: 5 },
+}).single("guideBook");
+
 app.disable("x-powered-by");
 app.use(
   helmet({
@@ -863,7 +868,35 @@ app.get("/api/admin/settings", requireAdmin, (req, res) => {
   res.json({
     razorpay: razorpayStatus(),
     delhivery: delhiveryStatus(),
+    guideBook: guideBookStatus(),
   });
+});
+
+function guideBookStatus() {
+  if (!guideBookReady()) return { ready: false };
+  const { size, mtime } = fs.statSync(guideBookFile);
+  return { ready: true, size, updatedAt: mtime.toISOString() };
+}
+
+// Saves the guide book sold on the Level 1 landing page. Earlier buyers' links then give the new file.
+app.put("/api/admin/guide-book", requireAdmin, (req, res, next) => {
+  guideBookUpload(req, res, (error) => {
+    if (error) {
+      return next(httpError(400, error.code === "LIMIT_FILE_SIZE" ? "The PDF must be 25 MB or smaller." : "The file could not be read. Please try again."));
+    }
+    return next();
+  });
+}, (req, res) => {
+  if (!req.file || req.file.buffer.subarray(0, 5).toString("latin1") !== "%PDF-") throw httpError(400, "Choose the guide book as a PDF file.");
+  // Written beside the old file first, so nobody downloads half a book.
+  const temporary = `${guideBookFile}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+  try {
+    fs.writeFileSync(temporary, req.file.buffer);
+    fs.renameSync(temporary, guideBookFile);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+  res.json({ guideBook: guideBookStatus() });
 });
 
 app.put("/api/admin/delhivery", requireAdmin, async (req, res) => {

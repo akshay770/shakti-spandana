@@ -10,7 +10,7 @@
     <link rel="icon" href="/icons/favicon.ico?v=3" sizes="any">
     <link rel="stylesheet" href="/styles.css?v=35">
     <link rel="stylesheet" href="/admin.css?v=14">
-    <script src="/admin.js?v=18" defer></script>
+    <script src="/admin.js?v=19" defer></script>
   </head>
   <body class="admin-body">
     <header class="admin-header">
@@ -224,7 +224,7 @@
           <div id="booking-list" class="admin-list"></div>
         </section>
         <section id="settings-panel" class="admin-panel" hidden>
-          <div class="panel-heading"><div><h2>Settings</h2><p>Online payment and delivery.</p></div></div>
+          <div class="panel-heading"><div><h2>Settings</h2><p>Online payment, delivery and the guide book.</p></div></div>
           <div class="admin-form">
             <h3>Online payment (Razorpay)</h3>
             <p id="razorpay-status" class="form-note"></p>
@@ -240,6 +240,14 @@
             <p class="form-note">Both are in Delhivery One, under Settings: API Setup and Pickup Locations. Type the pickup location name exactly as it is there.</p>
             <p class="admin-message" role="status" aria-live="polite"></p>
             <button class="button button-primary" type="submit">Check and save</button>
+          </form>
+          <form id="guide-book-form" class="admin-form">
+            <h3>Reiki Level 1 guide book</h3>
+            <p id="guide-book-status" class="form-note"></p>
+            <label>Guide book (PDF, max 25 MB)<input name="guideBook" type="file" accept="application/pdf,.pdf" required></label>
+            <p class="form-note">Saving a new PDF replaces the old one, also for people who already bought it.</p>
+            <p class="admin-message" role="status" aria-live="polite"></p>
+            <button class="button button-primary" type="submit">Save guide book</button>
           </form>
         </section>
       </section>

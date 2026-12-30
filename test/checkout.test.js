@@ -438,7 +438,16 @@ test("the Level 1 page sells the guide book with the session and gives it only t
 
   assert.equal((await call("GET", "/api/level-1")).body.guideBookPrice, null, "not offered before the PDF is on the server");
   assert.equal((await call("POST", "/api/checkout", { customer, levelOne })).status, 409);
-  fs.writeFileSync(path.join(directory, "level-1-guide-book.pdf"), "%PDF-1.7 book");
+  const sendBook = async (content, headers) => {
+    const form = new FormData();
+    form.append("guideBook", new Blob([content], { type: "application/pdf" }), "book.pdf");
+    return (await fetch(`${base}/api/admin/guide-book`, { method: "PUT", headers, body: form })).status;
+  };
+  assert.equal(await sendBook("%PDF-1.7 book", {}), 401, "only Admin can save the guide book");
+  assert.equal(await sendBook("not a PDF", { cookie }), 400);
+  assert.equal((await call("GET", "/api/admin/settings")).body.guideBook.ready, false);
+  assert.equal(await sendBook("%PDF-1.7 book", { cookie }), 200);
+  assert.equal((await call("GET", "/api/admin/settings")).body.guideBook.ready, true);
   const offer = (await call("GET", "/api/level-1")).body;
   assert.equal(offer.service.id, service.id);
   assert.equal(offer.guideBookPrice, 29900);
