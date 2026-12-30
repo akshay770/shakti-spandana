@@ -9,6 +9,17 @@ const ADS = {
   "since-1922": "Reiki began in Japan in 1922. Yours can begin in an hour.",
   "first-stamp": "Every Reiki journey starts with one stamp.",
   suitcase: "Learn Reiki. Leave the suitcase.",
+  "new-year": "New year. New habit. This time, Reiki.",
+  "in-kannada": "Learn Reiki in Kannada.",
+  "class-of-one": "In this class, you are the only student.",
+  "26-hands": "26 hand postures. Learn them one by one.",
+  "21-days": "One hour of learning. 21 days of practice.",
+  "inside-the-hour": "What happens in those 60 minutes?",
+  "first-step": "The first step needs no experience.",
+  "what-you-get": "What do you get in Reiki Level 1?",
+  "phone-class": "Your phone is your Reiki classroom.",
+  "coffee-break": "Ten minutes for coffee. One hour for Reiki.",
+  "two-characters": "Rei + Ki = Reiki.",
 };
 
 const INTRO_KN = "ಕನ್ನಡದಲ್ಲಿ 60 ನಿಮಿಷಗಳ ಲೈವ್ ಆನ್‌ಲೈನ್ ಸೆಷನ್. ದೀಕ್ಷೆ, ಕೈಗಳ ಸ್ಥಾನಗಳು ಮತ್ತು ಸ್ವಯಂ ಅಭ್ಯಾಸದ ಮಾರ್ಗದರ್ಶನ.";
@@ -19,6 +30,17 @@ const ADS_KN = {
   "since-1922": "ರೇಖಿ ಶುರುವಾದದ್ದು 1922ರಲ್ಲಿ, ಜಪಾನ್‌ನಲ್ಲಿ. ನಿಮ್ಮದು ಒಂದೇ ಗಂಟೆಯಲ್ಲಿ.",
   "first-stamp": "ಪ್ರತಿ ರೇಖಿ ಪಯಣವೂ ಒಂದು ಮುದ್ರೆಯಿಂದ ಶುರು.",
   suitcase: "ರೇಖಿ ಕಲಿಯಿರಿ. ಸೂಟ್‌ಕೇಸ್ ಬೇಡ.",
+  "new-year": "ಹೊಸ ವರ್ಷ. ಹೊಸ ಅಭ್ಯಾಸ. ಈ ಬಾರಿ ರೇಖಿ.",
+  "in-kannada": "ಕನ್ನಡದಲ್ಲೇ ರೇಖಿ ಕಲಿಯಿರಿ.",
+  "class-of-one": "ಈ ತರಗತಿಯಲ್ಲಿ ವಿದ್ಯಾರ್ಥಿ ನೀವೊಬ್ಬರೇ.",
+  "26-hands": "26 ಕೈ ಭಂಗಿಗಳು. ಒಂದೊಂದಾಗಿ ಕಲಿಯಿರಿ.",
+  "21-days": "ಒಂದು ಗಂಟೆ ಕಲಿಕೆ. 21 ದಿನಗಳ ಅಭ್ಯಾಸ.",
+  "inside-the-hour": "ಆ 60 ನಿಮಿಷಗಳಲ್ಲಿ ಏನೇನು ನಡೆಯುತ್ತದೆ?",
+  "first-step": "ಮೊದಲ ಹೆಜ್ಜೆಗೆ ಅನುಭವ ಬೇಕಿಲ್ಲ.",
+  "what-you-get": "ರೇಖಿ ಲೆವೆಲ್ 1ರಲ್ಲಿ ಏನೆಲ್ಲ ಸಿಗುತ್ತದೆ?",
+  "phone-class": "ನಿಮ್ಮ ಫೋನೇ ರೇಖಿ ತರಗತಿ.",
+  "coffee-break": "ಕಾಫಿಗೆ ಹತ್ತು ನಿಮಿಷ. ರೇಖಿಗೆ ಒಂದು ಗಂಟೆ.",
+  "two-characters": "ರೇ + ಖಿ = ರೇಖಿ.",
 };
 
 const $ = (id) => document.getElementById(id);
