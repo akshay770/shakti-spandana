@@ -172,6 +172,7 @@ async function start() {
     if (!response.ok) throw new Error();
     offer = await response.json();
   } catch {
+    document.body.classList.replace("pricing", "unpriced");
     showWhatsapp();
     return;
   }
@@ -185,10 +186,13 @@ async function start() {
     }
     $("bar-total").textContent = money(offer.offerPrice);
     if (offer.currency !== "INR") {
+      document.body.classList.add("abroad");
       for (const element of document.querySelectorAll("[data-abroad]")) element.textContent = element.dataset.abroad;
       $("phone").placeholder = "+1 555 123 4567";
     }
     document.body.classList.remove("pricing");
+  } else {
+    document.body.classList.replace("pricing", "unpriced");
   }
   if (!service || !offer.onlinePaymentReady) {
     showWhatsapp();

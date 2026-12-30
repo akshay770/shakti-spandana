@@ -22,11 +22,13 @@ a{color:var(--pale)}
 header{position:relative;background:var(--brown);overflow:hidden}
 nav{position:absolute;z-index:2;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px max(5vw,18px);background:linear-gradient(#23130be0,#23130b00)}
 nav b{color:var(--cream);font-size:19px}nav a{color:var(--cream);font-size:15px;padding:10px 0}
-.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);min-height:min(660px,88vh)}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);min-height:min(700px,max(88vh,600px))}
 .hero>div{padding:104px 32px 56px max(5vw,18px,calc((100vw - 1160px)/2));align-self:center;display:grid;gap:20px;justify-items:start}
 .hero>figure{order:2;position:relative;overflow:hidden}
-.hero img{position:absolute;inset:-4%;width:108%;height:108%;object-fit:cover;object-position:95% 30%;transform:translate3d(var(--px,0),var(--py,0),0) scale(1.02);transition:transform .9s cubic-bezier(.2,.7,.2,1)}
+.hero img{position:absolute;inset:-4%;width:108%;height:108%;object-fit:cover;object-position:50% 12%;transform:translate3d(var(--px,0),var(--py,0),0);transition:transform .9s cubic-bezier(.2,.7,.2,1)}
 .hero canvas{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
+/* The light and the sparks move with the photo, so they stay between the hands. */
+.light,.hero canvas{transform:translate3d(var(--px,0),var(--py,0),0);transition:transform .9s cubic-bezier(.2,.7,.2,1)}
 .light{position:absolute;left:var(--hx,50%);top:var(--hy,48%);width:0;height:0}
 .light i{position:absolute;left:-120px;top:-120px;width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,#fff2cf99,#f7b43c33 42%,#f7b43c00 68%);animation:breathe 6s ease-in-out infinite}
 .light i+i{background:none;border:1.5px solid #ffe3a3;opacity:0;animation:ring 6s ease-out infinite}.light i+i+i{animation-delay:3s}
@@ -126,7 +128,7 @@ footer nav{position:static;background:none;padding:0;justify-content:flex-start;
 .healers strong{color:var(--pale);font-weight:600;line-height:1.3}
 .healers p{font-size:16px;line-height:1.5}
 @media(max-width:1000px){.healers{grid-auto-columns:min(78%,320px)}}
-@media(min-width:1001px){.healers.fits+*,.head:has(+.fits) .arrows{display:none}}
+@media(min-width:1001px){.head:has(+.fits) .arrows{display:none}}
 .whatsapp-float{position:fixed;z-index:4;right:16px;bottom:88px;width:54px;height:54px;border-radius:50%;display:grid;place-items:center;background:var(--gold);color:#2a1505;box-shadow:0 6px 20px #0008}
 .whatsapp-float svg{width:28px;height:28px;fill:currentColor}
 .steps li:not(:last-child)::after{content:"";position:absolute;left:21px;top:44px;bottom:-26px;width:2px;background:var(--gold);transform-origin:50% 0;transform:scaleY(1);transition:transform 1.2s .5s cubic-bezier(.4,0,.2,1)}
@@ -161,4 +163,13 @@ details{interpolate-size:allow-keywords}details::details-content{height:0;overfl
 .motion .waiting .badge{opacity:0}
 .includes{font-size:16px;font-weight:600}
 /* Prices wait for the server, which knows whether to show rupees or dollars. */
-.pricing :is([data-price],[data-was],#total,#bar-total,#pay){visibility:hidden}
+.pricing :is([data-price],[data-was],[data-abroad],[data-india],#total,#bar-total,#pay),.unpriced :is([data-price],[data-was],#bar-total){visibility:hidden}
+.unpriced .for,.abroad [data-india]{display:none}
+/* buttons that lead to buying */
+.for{white-space:pre}.after{margin-top:32px}.pairs{display:flex;flex-wrap:wrap;gap:12px}
+.cream .ghost{background:none;color:#2a1505;box-shadow:inset 0 0 0 1.5px #2a1505}.cream .ghost:hover{background:#2a15051a}
+.final h2{max-width:20em}.final .price{color:#2a1505}.ticks{list-style:none;display:grid;gap:10px;margin:24px 0 28px;font-size:19px;font-weight:600;color:#2a1505}
+.ticks li{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px}.ticks li::before{content:"";width:9px;height:16px;margin:3px 0 0 7px;border:solid #2a1505;border-width:0 3px 3px 0;transform:rotate(42deg)}
+@media(max-width:420px){main .btn{width:100%}main .buy .btn{margin-left:0}}
+/* On very wide screens the photo keeps its size, so the face and hands both fit. */
+@media(min-width:1900px){.hero>figure{max-width:1000px;width:100%}.hero>figure::after{background:linear-gradient(90deg,var(--brown),#321c1100 26%,#321c1100 74%,var(--brown)),linear-gradient(0deg,var(--brown),#321c1100 40%)}}
