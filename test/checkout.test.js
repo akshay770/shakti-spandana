@@ -441,12 +441,14 @@ test("the Level 1 page sells the guide book with the session and gives it only t
   const offer = (await call("GET", "/api/level-1")).body;
   assert.equal(offer.service.id, service.id);
   assert.equal(offer.guideBookPricePaise, 29900);
+  assert.equal(offer.offerPricePaise, 159900);
+  assert.equal((await call("GET", "/api/catalog")).body.services.find((item) => item.id === service.id).pricePaise, 199900, "the main site keeps its price");
   assert.ok(offer.healers.length > 1);
 
   assert.equal((await call("POST", "/api/checkout", { customer, levelOne, booking: bookingIn(21) })).status, 400, "bought on its own");
   const order = await call("POST", "/api/checkout", { customer, levelOne });
   assert.equal(order.status, 201);
-  assert.equal(order.body.amount, 199900 + 29900);
+  assert.equal(order.body.amount, 159900 + 29900);
   const saved = async () => (await call("GET", "/api/admin/orders")).body.orders.find((item) => item.id === order.body.internalOrderId);
   assert.equal((await saved()).guide_book_path, null, "no link before payment");
   assert.ok(!JSON.stringify(order.body).includes("guide"));
@@ -466,6 +468,6 @@ test("the Level 1 page sells the guide book with the session and gives it only t
   assert.equal(inAdmin.guide_book_token, undefined);
 
   const plain = await call("POST", "/api/checkout", { customer, levelOne: { ad: "<b>" } });
-  assert.equal(plain.body.amount, 199900);
+  assert.equal(plain.body.amount, 159900);
   assert.equal((await pay(plain.body, "pay_plain")).body.guideBookPath, null);
 });

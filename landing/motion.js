@@ -24,7 +24,7 @@
   }
 
   // Sections drift in once as they are reached.
-  const drifting = document.querySelectorAll("main h2, .chips, .answer, .lead, .covers li, .body-map, .steps li, blockquote, #healer-list, .card, details");
+  const drifting = document.querySelectorAll("main h2, .chips, .answer, .lead, .covers li, .body-map, .steps li, .tilt, blockquote, #healer-list, .card, details");
   const drift = new IntersectionObserver((entries) => {
     for (const { isIntersecting, target } of entries) {
       if (!isIntersecting) continue;
@@ -214,6 +214,33 @@
     changed = now;
     place = (place + 1) % places.length;
     buttons[place].select();
+  });
+
+  // The deeksha card: the first badge is stamped when the card is reached, or again on request.
+  const card = $("deeksha-card");
+  const stamp = () => {
+    card.classList.remove("waiting", "stamped");
+    void card.offsetWidth; // Restarts the animation.
+    card.classList.add("stamped");
+    $("stamp").textContent = "Your first badge is on";
+  };
+  card.classList.add("waiting");
+  $("stamp").addEventListener("click", stamp);
+  const reached = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) return;
+    reached.disconnect();
+    setTimeout(() => card.classList.contains("waiting") && stamp(), calm.matches ? 0 : 1600);
+  }, { threshold: 0.6 });
+  reached.observe(card);
+  card.parentElement.addEventListener("pointermove", (event) => {
+    if (calm.matches) return;
+    const box = card.parentElement.getBoundingClientRect();
+    card.style.setProperty("--ry", `${((event.clientX - box.left) / box.width - 0.5) * 22}deg`);
+    card.style.setProperty("--rx", `${(0.5 - (event.clientY - box.top) / box.height) * 16}deg`);
+  });
+  card.parentElement.addEventListener("pointerleave", () => {
+    card.style.removeProperty("--rx");
+    card.style.removeProperty("--ry");
   });
 
   // Healers: swipe, arrow buttons or arrow keys.

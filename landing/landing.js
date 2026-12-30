@@ -38,7 +38,7 @@ if (ad) {
 }
 
 function total() {
-  return offer.service.pricePaise + ($("guide").checked ? offer.guideBookPricePaise : 0);
+  return offer.offerPricePaise + ($("guide").checked ? offer.guideBookPricePaise : 0);
 }
 
 let shownTotal = 0;
@@ -190,8 +190,12 @@ async function start() {
   const { service } = offer;
   renderHealers(offer.healers);
   if (service) {
-    for (const element of document.querySelectorAll("[data-price]")) element.textContent = rupees(service.pricePaise);
-    $("bar-total").textContent = rupees(service.pricePaise);
+    for (const element of document.querySelectorAll("[data-price]")) element.textContent = rupees(offer.offerPricePaise);
+    for (const element of document.querySelectorAll("[data-was]")) {
+      element.textContent = rupees(service.pricePaise);
+      element.parentElement.hidden = service.pricePaise <= offer.offerPricePaise;
+    }
+    $("bar-total").textContent = rupees(offer.offerPricePaise);
   }
   if (!service || !offer.onlinePaymentReady) {
     showWhatsapp();

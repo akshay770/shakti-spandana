@@ -44,6 +44,8 @@ const flatShippingPaise = 9900;
 // The paid PDF. It stays outside public/ and uploads/ and is only sent for a paid order.
 const guideBookFile = process.env.GUIDE_BOOK_FILE ? path.resolve(process.env.GUIDE_BOOK_FILE) : path.join(root, "data", "guide-book.pdf");
 const guideBookPricePaise = 29900;
+// The offer price on the Level 1 landing page. The main site keeps charging the price set in Admin.
+const levelOneOfferPaise = 159900;
 // The Reiki Level 1 landing page for ads has its own address and its own folder; the main site does not show it.
 const landingDirectory = path.join(root, "landing");
 const landingHost = (process.env.LANDING_HOST || "app.reikishakthi.com").toLowerCase();
@@ -360,6 +362,10 @@ function guideBookReady() {
   return fs.existsSync(guideBookFile);
 }
 
+function levelOnePricePaise(service) {
+  return Math.min(service.price_paise, levelOneOfferPaise);
+}
+
 // A purchase from the landing page: the Level 1 session, with the guide book if ticked. The time is agreed afterwards.
 function parseLevelOne(input) {
   if (!input) return null;
@@ -367,7 +373,7 @@ function parseLevelOne(input) {
   if (!service) throw httpError(400, "Reiki Level 1 is not available right now.");
   const guideBook = input.guideBook === true;
   if (guideBook && !guideBookReady()) throw httpError(409, "The guide book is not available right now. Untick it to continue.");
-  return { name: service.name, guideBook, ad: parseAdName(input.ad), pricePaise: service.price_paise + (guideBook ? guideBookPricePaise : 0) };
+  return { name: service.name, guideBook, ad: parseAdName(input.ad), pricePaise: levelOnePricePaise(service) + (guideBook ? guideBookPricePaise : 0) };
 }
 
 // Which ad brought the customer, from the landing page address. Only a short plain name is kept.
@@ -729,6 +735,7 @@ app.get("/api/level-1", (req, res) => {
   res.json({
     service: service ? publicService(service) : null,
     healers: db.prepare("SELECT * FROM healers WHERE active = 1 ORDER BY id").all().map(publicHealer),
+    offerPricePaise: service ? levelOnePricePaise(service) : null,
     guideBookPricePaise: guideBookReady() ? guideBookPricePaise : null,
     onlinePaymentReady: razorpayReady(),
   });

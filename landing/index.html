@@ -11,11 +11,11 @@
 <meta property="og:description" content="Live online attunement with guidance on self-practice and hand positions, in Kannada or English.">
 <meta property="og:image" content="https://app.reikishakthi.com/hero.webp">
 <link rel="icon" href="/icons/favicon.ico?v=3" sizes="any">
-<link rel="stylesheet" href="/landing.css?v=2">
+<link rel="stylesheet" href="/landing.css?v=4">
 <script src="/site-config.js" defer></script>
 <script src="/site.js?v=1" defer></script>
-<script src="/landing.js?v=2" defer></script>
-<script src="/motion.js?v=1" defer></script>
+<script src="/landing.js?v=3" defer></script>
+<script src="/motion.js?v=2" defer></script>
 </head>
 <body>
 <div class="thread" aria-hidden="true"></div>
@@ -29,7 +29,7 @@
 <h1 id="headline">Begin your Reiki journey from home</h1>
 <p class="lead" id="lead">Receive your Reiki Level 1 attunement in a live online session, with guidance on self-practice and hand positions.</p>
 <ul class="facts"><li>60 minutes, live</li><li>Online, all India</li><li>Kannada or English</li></ul>
-<div class="buy"><span class="price" data-price>₹1,999</span><a class="btn" href="#book">Buy now</a></div>
+<div class="buy"><span class="was"><span class="sr">Regular price </span><s data-was>₹1,999</s></span><span class="price"><span class="sr">Offer price </span><span data-price>₹1,599</span></span><a class="btn" href="#book">Buy now</a></div>
 </div></div>
 </header>
 
@@ -85,6 +85,14 @@
 <li><h3>Join from home</h3><p>Meet on Google Meet, Zoom or a WhatsApp call. A quiet corner and an internet connection are enough.</p></li>
 </ol></div></section>
 
+<section class="band cream" id="deeksha"><div class="in two">
+<div class="stack"><h2>Your deeksha card, with your first badge</h2>
+<p class="lead">You receive a deeksha card with 14 slots. A badge is added after each deeksha you complete, so you can see how far you have come.</p>
+<p>Your Level 1 session fills the first slot. Later deekshas are optional and paid for separately.</p>
+<button class="btn" id="stamp" type="button">Add my first badge</button></div>
+<div class="tilt"><div class="deeksha" id="deeksha-card"><div class="row"><b>Shakti Spandana</b><span>Deeksha card</span></div><ol><li class="first"><span class="badge"><svg viewBox="-26 -26 52 42" aria-hidden="true"><path d="M0 9C-9 0-8-13 0-21C8-13 9 0 0 9Z" transform="rotate(-64)"/><path d="M0 9C-9 0-8-13 0-21C8-13 9 0 0 9Z" transform="rotate(64)"/><path d="M0 9C-9 0-8-13 0-21C8-13 9 0 0 9Z" transform="rotate(-33)"/><path d="M0 9C-9 0-8-13 0-21C8-13 9 0 0 9Z" transform="rotate(33)"/><path d="M0 9C-9 0-8-13 0-21C8-13 9 0 0 9Z" transform="rotate(0)"/></svg></span><span class="sr">Slot 1, filled by Reiki Level 1</span></li><li>2</li><li>3</li><li>4</li><li>5</li><li>6</li><li>7</li><li>8</li><li>9</li><li>10</li><li>11</li><li>12</li><li>13</li><li>14</li></ol></div></div>
+</div></section>
+
 <section class="band"><div class="in two">
 <blockquote>“I started Shakti Spandana to share the calm that Reiki brought into my own life.”</blockquote>
 <div class="stack"><h3>Bhagyashree, Reiki Master and founder</h3>
@@ -99,19 +107,20 @@
 
 <section class="band" id="book"><div class="in two" style="align-items:start">
 <div class="stack"><h2>Get your Reiki Level 1 Initiation</h2>
-<p class="lead">One session, one price. No earlier Reiki experience needed.</p>
+<p class="lead">One live session at the offer price of ₹1,599. No earlier Reiki experience needed.</p>
 <p>Prefer to ask something first? WhatsApp <a href="https://wa.me/918523083576">+91 85230 83576</a> or email <a href="mailto:reikishakthi01@gmail.com">reikishakthi01@gmail.com</a>.</p>
 <p class="note">Reiki is a complementary wellbeing practice, not medical treatment. Please keep following your doctor’s advice. Results are not promised.</p></div>
 <div class="card" id="ask" hidden><h3 style="color:#2a1505">Book on WhatsApp</h3><p>Online booking isn’t available right now. Send us a message and we’ll arrange your session.</p><a class="btn" id="ask-link" href="https://wa.me/918523083576" target="_blank" rel="noopener">Message us on WhatsApp</a></div>
 <form class="card" id="form">
-<div class="row"><div><h3 style="color:#2a1505" id="service-name">Reiki Level 1 Initiation</h3><span id="service-length">60 minutes</span>, online</div><strong data-price>₹1,999</strong></div>
+<div class="row"><div><h3 style="color:#2a1505" id="service-name">Reiki Level 1 Initiation</h3><span id="service-length">60 minutes</span>, online</div><span class="now"><span class="was"><span class="sr">Regular price </span><s data-was>₹1,999</s></span> <strong data-price>₹1,599</strong></span></div>
 <label class="f" for="name">Your name<input type="text" id="name" autocomplete="name" maxlength="100" required></label>
 <div class="pair"><label class="f" for="phone">Phone<input type="tel" id="phone" autocomplete="tel" maxlength="20" required></label>
 <label class="f" for="email">Email<input type="email" id="email" autocomplete="email" maxlength="254" required></label></div>
 <label class="bump" for="guide" id="guide-field" hidden><input type="checkbox" id="guide"><img src="/guide-book.webp?v=2" width="280" height="397" alt=""><span><b>Add the Reiki Level 1 guide book for <span id="guide-price">₹299</span></b>An illustrated PDF in English with 12 hand positions and a 21-day practice plan.</span></label>
-<div class="row total" aria-live="polite"><span>Total</span><strong id="total">₹1,999</strong></div>
+<p class="includes">Includes your deeksha card, with your first badge after Level 1.</p>
+<div class="row total" aria-live="polite"><span>Total</span><strong id="total">₹1,599</strong></div>
 <p class="error" id="error" role="alert"></p>
-<button class="btn" id="pay" type="submit">Buy now for ₹1,999</button>
+<button class="btn" id="pay" type="submit">Buy now for ₹1,599</button>
 <small>After payment, we agree your session time on WhatsApp. For ages 18 and over. Bookings can’t be cancelled or refunded once paid. If we cancel, you choose a full refund or a new slot. <a href="https://reikishakthi.com/refund">Refund policy</a></small>
 </form>
 <div class="card" id="done" tabindex="-1" hidden><h3 style="color:#2a1505" id="done-title"></h3><p id="done-text"></p><a class="btn" id="done-time" target="_blank" rel="noopener" hidden>Choose your time on WhatsApp</a><a class="btn" id="done-guide" hidden>Download your guide book</a><small id="done-note"></small></div></div></section>
@@ -133,6 +142,6 @@
 <nav aria-label="Policies"><a href="https://reikishakthi.com/contact">Contact</a><a href="https://reikishakthi.com/privacy">Privacy</a><a href="https://reikishakthi.com/terms">Terms</a><a href="https://reikishakthi.com/refund">Refunds</a><a href="https://reikishakthi.com/disclaimer">Disclaimer</a></nav>
 <p>This site is not part of or endorsed by Meta, Facebook or Instagram.</p>
 </div></footer>
-<div class="bar"><span>Reiki Level 1<br><b id="bar-total">₹1,999</b></span><a class="btn" href="#book">Buy now</a></div>
+<div class="bar"><span>Reiki Level 1<br><b id="bar-total">₹1,599</b> <span class="was"><span class="sr">Regular price </span><s data-was>₹1,999</s></span></span><a class="btn" href="#book">Buy now</a></div>
 </body>
 </html>
