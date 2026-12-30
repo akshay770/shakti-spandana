@@ -1,22 +1,14 @@
 // The Reiki Level 1 landing page for ads. Payment and the Meta Pixel are the same as on the main site.
 
-// One headline per ad: [headline, intro]. Link an ad to https://app.reikishakthi.com/?ad=name, such as ?ad=offer-kn.
-// Names ending in -kn are Kannada. Without an intro, the standard one is used.
-const INTRO_KN = 'ಕನ್ನಡದಲ್ಲಿ 60 ನಿಮಿಷಗಳ ಲೈವ್ ಆನ್‌ಲೈನ್ ಸೆಷನ್. ದೀಕ್ಷೆ, ಕೈಗಳ ಸ್ಥಾನಗಳು ಮತ್ತು ಸ್ವಯಂ ಅಭ್ಯಾಸದ ಮಾರ್ಗದರ್ಶನ.';
+// One headline per ad, to match its picture. Link an ad to https://app.reikishakthi.com/?ad=name, such as ?ad=recharge.
+// The US ads add -us to the name, which shows the same headline and is kept with the order.
 const ADS = {
-  beginner: ['New to Reiki? Start with Level 1', 'One live hour online: your Level 1 attunement, the hand positions, and how to practise on your own.'],
-  quiet: ['Make space for stillness, one hour at a time', 'Learn a simple self-practice you can return to at home, beginning with your Reiki Level 1 attunement.'],
-  kannada: ['ಮನೆಯಿಂದಲೇ ರೇಖಿ ಲೆವೆಲ್ 1 ಕಲಿಯಿರಿ', INTRO_KN],
-  offer: ['Reiki Level 1 Initiation'],
-  'offer-kn': ['ರೇಖಿ ಲೆವೆಲ್ 1 ದೀಕ್ಷೆ', INTRO_KN],
-  'kannada-en': ['Learn Reiki Level 1 in Kannada or English'],
-  'kannada-kn': ['ಕನ್ನಡದಲ್ಲಿ ರೇಖಿ ಲೆವೆಲ್ 1 ಕಲಿಯಿರಿ', INTRO_KN],
-  hour: ['What happens in the hour'],
-  'hour-kn': ['ಒಂದು ಗಂಟೆಯಲ್ಲಿ ಏನಿದೆ?', INTRO_KN],
-  hands: ['A practice that stays in your hands'],
-  'hands-kn': ['ನಿಮ್ಮ ಕೈಯಲ್ಲೇ ಇರುವ ಅಭ್ಯಾಸ', INTRO_KN],
-  home: ['Learn Reiki from your living room'],
-  'home-kn': ['ಮನೆಯಲ್ಲೇ ಕುಳಿತು ರೇಖಿ ಲೆವೆಲ್ 1 ಕಲಿಯಿರಿ', INTRO_KN]
+  recharge: "Your phone recharges in an hour. Learn Reiki in one.",
+  "just-hands": "Reiki needs no equipment. Just these.",
+  meeting: "Finally, a meeting for you: Reiki.",
+  "since-1922": "Reiki began in Japan in 1922. Yours can begin in an hour.",
+  "first-stamp": "Every Reiki journey starts with one stamp.",
+  suitcase: "Learn Reiki. Leave the suitcase.",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -24,19 +16,12 @@ const $ = (id) => document.getElementById(id);
 const money = (amount) => (offer.currency === "USD" ? `$${(amount / 100).toLocaleString("en-US")}` : `₹${(amount / 100).toLocaleString("en-IN")}`);
 const site = window.shaktiSite || { track() {} };
 const adParam = new URLSearchParams(window.location.search).get("ad") || "";
-const ad = Object.hasOwn(ADS, adParam) ? adParam : "";
+const angle = adParam.replace(/-us$/, "");
+const ad = Object.hasOwn(ADS, angle) ? adParam : "";
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 let offer = null;
 
-if (ad) {
-  const [headline, intro] = ADS[ad];
-  $("headline").textContent = headline;
-  if (intro) $("lead").textContent = intro;
-  if (intro === INTRO_KN) {
-    for (const id of ["headline", "lead"]) $(id).lang = "kn";
-    $("headline").style.lineHeight = 1.25;
-  }
-}
+if (ad) $("headline").textContent = ADS[angle];
 
 function total() {
   return offer.offerPrice + ($("guide").checked ? offer.guideBookPrice : 0);
