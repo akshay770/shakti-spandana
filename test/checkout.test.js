@@ -621,3 +621,51 @@ test("a paid Level 1 purchase is reported to Meta once, and a failed report neve
     await stopServer(child);
   }
 });
+
+test("only the owner's link from Admin opens the ₹1 test purchase, for one payment", async () => {
+  const name = "one-rupee";
+  const child = await startServer(port + 4300, name, {});
+  const mainBase = base;
+  const mainCookie = cookie;
+  try {
+    base = `http://127.0.0.1:${port + 4300}`;
+    const landing = `http://localhost:${port + 4300}`;
+    cookie = "";
+    assert.equal((await call("POST", "/api/admin/test-purchase")).status, 401, "visitors cannot make the link");
+    await call("POST", "/api/admin/login", { password: "test-password" });
+    await upload("POST", "/api/admin/services", { name: "Reiki Level 1 Initiation", description: "Attunement", durationMinutes: 60, price: 2500, active: true });
+    fs.writeFileSync(path.join(directory, `${name}-guide-book.pdf`), "%PDF-1.7 book");
+    const open = async () => {
+      const { body } = await call("POST", "/api/admin/test-purchase");
+      const response = await fetch(landing + new URL(body.url).pathname, { redirect: "manual" });
+      assert.equal(response.headers.get("location"), "/#book", "the secret is not in the page's address");
+      return { cookie: response.headers.get("set-cookie").split(";")[0] };
+    };
+    const replaced = await open();
+    const test = await open();
+    const buy = (headers) => call("POST", "/api/checkout", { customer, levelOne: { guideBook: true, price: 100, test: true } }, headers);
+    for (const headers of [{ cookie: "" }, { cookie: "test_purchase=" }, { cookie: "test_purchase=guess" }, replaced]) {
+      assert.notEqual((await call("GET", "/api/level-1", null, headers)).body.offerPrice, 100);
+      const order = await buy(headers);
+      assert.ok(order.status === 409 || order.body.amount > 100000, "a visitor never gets the test price");
+    }
+    assert.equal((await fetch(`${landing}/api/test-purchase/guess`)).status, 404);
+
+    const offer = (await call("GET", "/api/level-1", null, test)).body;
+    assert.deepEqual([offer.test, offer.offerPrice, offer.guideBookPrice, offer.regularPrice], [true, 100, 0, null]);
+    const unpaid = await buy(test);
+    const order = await buy(test);
+    assert.deepEqual([unpaid.body.amount, order.body.amount], [100, 100], "closing the payment window does not use up the link");
+    const paid = await pay(order.body, "pay_one_rupee");
+    assert.equal(await (await fetch(base + paid.body.guideBookPath)).text(), "%PDF-1.7 book");
+    const inAdmin = (await call("GET", "/api/admin/orders")).body.orders.find((item) => item.id === order.body.internalOrderId);
+    assert.deepEqual([inAdmin.is_test, inAdmin.amount_paise, inAdmin.items.length], [1, 100, 2]);
+
+    assert.notEqual((await call("GET", "/api/level-1", null, test)).body.offerPrice, 100, "one payment ends the link");
+    assert.ok((await buy(test)).body.amount !== 100);
+  } finally {
+    base = mainBase;
+    cookie = mainCookie;
+    await stopServer(child);
+  }
+});

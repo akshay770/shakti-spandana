@@ -37,6 +37,8 @@ Shipping is a fixed ₹99 per product order (`flatShippingPaise` in `server.js`)
 
 A session can offer a package as an add-on (**Admin → Reiki sessions → Add-on package**). The package starts the day after the session, with the same healer, at a package time the customer chooses, and is paid together with the session.
 
+To try the landing page's checkout with real money, **Admin → Settings** makes a link that charges ₹1, for 30 minutes or one paid purchase. The order is marked as a test.
+
 ## WhatsApp and Meta Pixel
 
 Set `WHATSAPP_NUMBER` (digits with country code, for example `919876543210`) to show the floating WhatsApp button, which opens a chat with the message "REIKI". Set `META_PIXEL_ID` to load the Meta Pixel on every page. It sends PageView, Contact (a WhatsApp tap), InitiateCheckout (the payment window opens) and Purchase (only after the server has verified the payment, with the amount in INR).

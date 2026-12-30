@@ -10,7 +10,7 @@
     <link rel="icon" href="/icons/favicon.ico?v=3" sizes="any">
     <link rel="stylesheet" href="/styles.css?v=35">
     <link rel="stylesheet" href="/admin.css?v=14">
-    <script src="/admin.js?v=21" defer></script>
+    <script src="/admin.js?v=22" defer></script>
   </head>
   <body class="admin-body">
     <header class="admin-header">
@@ -248,6 +248,13 @@
             <p class="form-note">In Meta Events Manager, open your Pixel, then Settings. Under Conversions API, choose "Generate access token" and paste the token here.</p>
             <p class="admin-message" role="status" aria-live="polite"></p>
             <button class="button button-primary" type="submit">Check and save</button>
+          </form>
+          <form id="test-purchase-form" class="admin-form">
+            <h3>Test the Level 1 checkout for ₹1</h3>
+            <p class="form-note">Makes a link that opens the Level 1 page at ₹1, guide book included. You make a real payment, and the order is marked as a test. The link ends after 30 minutes or one paid purchase. Keep it to yourself: whoever opens it can buy for ₹1.</p>
+            <p id="test-purchase-link"></p>
+            <p class="admin-message" role="status" aria-live="polite"></p>
+            <button class="button button-primary" type="submit">Make a ₹1 test link</button>
           </form>
           <form id="guide-book-form" class="admin-form">
             <h3>Reiki Level 1 guide book</h3>

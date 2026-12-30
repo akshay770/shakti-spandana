@@ -292,7 +292,8 @@ async function start() {
   }
   $("service-name").textContent = service.name;
   $("service-length").textContent = `${service.durationMinutes} minutes`;
-  $("guide-field").hidden = !offer.guideBookPrice;
+  $("guide-field").hidden = offer.guideBookPrice === null;
+  $("test-note").hidden = !offer.test;
   $("guide-price").textContent = money(offer.guideBookPrice || 0);
   renderTotal();
   $("guide").addEventListener("change", renderTotal);

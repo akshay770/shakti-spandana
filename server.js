@@ -46,6 +46,9 @@ const flatShippingPaise = 9900;
 // The paid PDF. It stays outside public/ and uploads/ and is only sent for a paid order.
 const guideBookFile = process.env.GUIDE_BOOK_FILE ? path.resolve(process.env.GUIDE_BOOK_FILE) : path.join(root, "data", "guide-book.pdf");
 const guideBookPricePaise = 29900;
+// The owner's own test purchase, the least Razorpay accepts. The link for it is made in Admin.
+const testPurchasePaise = 100;
+const testPurchaseMinutes = 30;
 // Everyone sees rupees unless LANDING_DOLLARS=true. Then visitors outside India pay in US dollars. These are in cents.
 const landingDollars = process.env.LANDING_DOLLARS === "true";
 const levelOneDollarCents = 1900;
@@ -395,9 +398,24 @@ function guideBookReady() {
   return fs.existsSync(guideBookFile);
 }
 
+// Whether this browser opened the test purchase link from Admin. The link ends after 30 minutes or one paid purchase.
+function isTestPurchase(req) {
+  const saved = savedSetting("test_purchase") ? JSON.parse(savedSetting("test_purchase")) : null;
+  const cookie = (req.headers.cookie || "").split(";").map((part) => part.trim()).find((part) => part.startsWith("test_purchase="));
+  return Boolean(cookie) && matchesTestPurchase(saved, cookie.slice("test_purchase=".length));
+}
+
+function matchesTestPurchase(saved, token) {
+  if (!saved || !saved.token || Date.now() >= saved.expiresAt) return false;
+  const expected = Buffer.from(saved.token);
+  const received = Buffer.from(token);
+  return expected.length === received.length && crypto.timingSafeEqual(expected, received);
+}
+
 // What this visitor pays on the landing page, in paise or cents. Rupees, except abroad when dollars are turned on.
 // There is no regular price in dollars to strike through.
 function levelOnePrices(req, service, opening, graceMs = 0) {
+  if (isTestPurchase(req)) return { currency: "INR", offerPrice: testPurchasePaise, regularPrice: null, guideBookPrice: 0, test: true };
   if (landingDollars && (visitorCountry(req) || "IN") !== "IN") {
     return { currency: "USD", offerPrice: levelOneDollarCents, regularPrice: null, guideBookPrice: guideBookDollarCents };
   }
@@ -435,7 +453,7 @@ function parseLevelOne(input, req, customer) {
   if (input.price !== undefined && input.price !== price) {
     throw httpError(409, "The price has changed. Please reload the page to see it.");
   }
-  return { name: service.name, guideBook, guideBookPrice, ad: parseAdName(input.ad), currency: prices.currency, price };
+  return { name: service.name, guideBook, guideBookPrice, ad: parseAdName(input.ad), currency: prices.currency, price, test: Boolean(prices.test) };
 }
 
 // Which ad brought the customer, from the landing page address. Only a short plain name is kept.
@@ -826,6 +844,18 @@ app.get("/api/level-1", (req, res) => {
   });
 });
 
+// Opens the landing page for the test purchase. The cookie keeps the secret out of the page's address.
+app.get("/api/test-purchase/:token", (req, res) => {
+  const saved = savedSetting("test_purchase") ? JSON.parse(savedSetting("test_purchase")) : null;
+  res.setHeader("Cache-Control", "private, no-store");
+  if (req.hostname !== landingHost || !matchesTestPurchase(saved, req.params.token)) {
+    return res.status(404).type("text").send("This test link has ended or was already used. Make a new one in Admin, under Settings.");
+  }
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  res.setHeader("Set-Cookie", `test_purchase=${saved.token}; HttpOnly; SameSite=Lax; Path=/api; Max-Age=${testPurchaseMinutes * 60}${secure}`);
+  return res.redirect(302, "/#book");
+});
+
 // The token is random and is given out only after payment.
 app.get("/guide-book/:token", (req, res) => {
   const order = db.prepare("SELECT 1 FROM orders WHERE guide_book_token = ? AND status IN ('paid', 'paid_review')").get(req.params.token);
@@ -942,6 +972,12 @@ app.put("/api/admin/meta", requireAdmin, async (req, res) => {
   metaProblem = "";
   sendMetaPurchases();
   res.json({ meta: metaStatus() });
+});
+
+app.post("/api/admin/test-purchase", requireAdmin, (req, res) => {
+  const token = crypto.randomBytes(24).toString("base64url");
+  saveSettings({ test_purchase: JSON.stringify({ token, expiresAt: Date.now() + testPurchaseMinutes * 60 * 1000 }) });
+  res.status(201).json({ url: `https://${landingHost}/api/test-purchase/${token}`, minutes: testPurchaseMinutes });
 });
 
 function guideBookStatus() {
@@ -1355,7 +1391,7 @@ app.get("/api/admin/orders", requireAdmin, (req, res) => {
     ...order,
     guide_book_path: token ? guideBookPath(order.id) : null,
     items: order.level_one_name
-      ? [{ name: order.level_one_name, quantity: 1 }, ...(order.guide_book_paise ? [{ name: "Reiki Level 1 guide book", quantity: 1 }] : [])]
+      ? [{ name: order.level_one_name, quantity: 1 }, ...(token ? [{ name: "Reiki Level 1 guide book", quantity: 1 }] : [])]
       : getItems.all(order.id),
   }));
   const bookings = db.prepare(`
@@ -1609,8 +1645,8 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
     db.prepare(`
       INSERT INTO orders
         (id, razorpay_order_id, customer_name, email, phone, address_json, amount_paise, shipping_fee_paise,
-          level_one_name, guide_book_paise, guide_book_token, ad_name, meta_visit, currency, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          level_one_name, guide_book_paise, guide_book_token, ad_name, meta_visit, is_test, currency, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       internalId,
       providerOrder.id,
@@ -1625,6 +1661,7 @@ app.post("/api/checkout", checkoutLimiter, async (req, res) => {
       levelOne && levelOne.guideBook ? crypto.randomBytes(24).toString("base64url") : null,
       levelOne ? levelOne.ad : null,
       levelOne && siteConfig().pixelId ? JSON.stringify(visitDetails(req, visitorAddress(req))) : null,
+      levelOne && levelOne.test ? 1 : 0,
       currency,
       createdAt,
     );
@@ -1774,6 +1811,7 @@ async function processCapturedPayment(orderId, paymentId) {
     : null;
   if (workshopBooking) await deliverWorkshopEmail(order.id);
   if (order.level_one_name) {
+    if (order.is_test) saveSettings({ test_purchase: "" });
     markPaidForMeta(order.id);
     await deliverLevelOneEmail(order.id);
   }
