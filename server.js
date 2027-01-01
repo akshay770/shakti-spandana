@@ -375,23 +375,18 @@ function levelOneService() {
     .find((service) => /\blevel\s*1\b/i.test(service.name));
 }
 
-// Each visitor has the offer price for five minutes from first opening the page. The signed opening time is kept in a
-// cookie, so reloading or coming back later does not start it again. The page also sends it along, for browsers without cookies.
+// The offer price lasts five minutes each time the page is opened. The page sends the signed opening time along with its
+// later requests, so the price charged follows the countdown that the visitor sees.
 function signOpening(openedAt) {
   return `${openedAt}.${crypto.createHmac("sha256", process.env.SESSION_SECRET).update(`level-1-offer:${openedAt}`).digest("base64url")}`;
 }
 
 function levelOneOpening(req) {
   if (!process.env.SESSION_SECRET) return null;
-  const cookie = (req.headers.cookie || "").split(";").map((part) => part.trim()).find((part) => part.startsWith("level_one_opening="));
-  const openings = [cookie && cookie.slice("level_one_opening=".length), req.get("X-Level-One-Opening")]
-    .filter(Boolean)
-    .filter((token) => {
-      const expected = Buffer.from(signOpening(token.split(".")[0]));
-      const received = Buffer.from(token);
-      return expected.length === received.length && crypto.timingSafeEqual(expected, received);
-    });
-  return openings.sort((one, other) => parseInt(one, 10) - parseInt(other, 10))[0] || null;
+  const token = req.get("X-Level-One-Opening") || "";
+  const expected = Buffer.from(signOpening(token.split(".")[0]));
+  const received = Buffer.from(token);
+  return expected.length === received.length && crypto.timingSafeEqual(expected, received) ? token : null;
 }
 
 function guideBookReady() {
@@ -828,10 +823,6 @@ app.get("/api/level-1", (req, res) => {
   let opening = levelOneOpening(req);
   if (!opening && process.env.SESSION_SECRET) opening = signOpening(Date.now());
   const prices = service ? levelOnePrices(req, service, opening) : null;
-  if (opening) {
-    const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-    res.setHeader("Set-Cookie", `level_one_opening=${opening}; HttpOnly; SameSite=Lax; Path=/api; Max-Age=31536000${secure}`);
-  }
   res.setHeader("Cache-Control", "private, no-store");
   res.json({
     service: service ? publicService(service) : null,

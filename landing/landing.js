@@ -99,7 +99,7 @@ function loadRazorpay() {
   });
 }
 
-// The opening time tells the server when this visitor's five minutes began, also without cookies.
+// The opening time tells the server when this visit's five minutes began. Opening the page again starts new ones.
 const opening = () => (offer?.opening ? { "X-Level-One-Opening": offer.opening } : {});
 
 async function loadOffer() {
@@ -201,7 +201,7 @@ function showPrices() {
   startCountdown();
 }
 
-// Counts down this visitor's five minutes at the offer price. Afterwards nothing of it shows.
+// Counts down this visit's five minutes at the offer price. Afterwards nothing of it shows.
 let countdown = 0;
 function startCountdown() {
   clearInterval(countdown);
@@ -213,7 +213,7 @@ function startCountdown() {
   const end = offer.offerEndsAt;
   const ahead = offer.now - Date.now();
   for (const element of long) {
-    element.replaceChildren(Object.assign(document.createElement("p"), { textContent: `Goes to ${money(offer.regularPrice)} in` }));
+    element.replaceChildren(Object.assign(document.createElement("p"), { textContent: `${money(offer.offerPrice)} on this visit for` }));
     const row = Object.assign(document.createElement("div"), { ariaHidden: "true" });
     for (const name of ["minutes", "seconds"]) {
       const cell = document.createElement("span");
@@ -248,10 +248,13 @@ async function endOffer() {
   try {
     const next = await loadOffer();
     if (!next.service) throw new Error();
+    const before = offer.offerPrice;
     offer = next;
     showPrices();
     renderTotal();
-    if (!offer.regularPrice) $("over").textContent = `Your 5 minutes are over, so Level 1 is now ${money(offer.offerPrice)}.`;
+    if (offer.regularPrice) return;
+    const again = Object.assign(document.createElement("a"), { href: window.location.pathname + window.location.search, textContent: `Open the page again for ${money(before)}` });
+    $("over").replaceChildren(`Your 5 minutes are over, so Level 1 is now ${money(offer.offerPrice)}. `, again, ".");
   } catch {
     setTimeout(endOffer, 5000);
   }
@@ -296,4 +299,8 @@ async function start() {
 new IntersectionObserver(([entry]) => {
   document.body.classList.toggle("booking", entry.isIntersecting);
 }).observe($("book"));
+// A browser can bring back an old page as it was left. That counts as opening it again.
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted && $("over").textContent) window.location.reload();
+});
 start();

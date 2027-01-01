@@ -240,4 +240,4 @@ mask:radial-gradient(circle 15px at calc(100% - var(--stub)) 0,#0000 97%,#000),r
 .ticket{--stub:112px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto var(--stub);mask:radial-gradient(circle 13px at 0 calc(100% - var(--stub)),#0000 97%,#000),radial-gradient(circle 13px at 100% calc(100% - var(--stub)),#0000 97%,#000);mask-composite:intersect}
 .ticket>div{padding:22px 20px}.ticket .stub{border-left:0;border-top:2px dashed #f7b43c88}.ticket:has(.price){--stub:158px}}
 @media(max-width:420px){.cta{width:100%;justify-items:stretch}.glow{justify-content:space-between}main .split{width:100%}.split>span{flex:1;justify-content:center;padding:10px 12px}.split>b{padding:10px 14px}.timer,.timer>div{width:100%}.timer span{flex:1;min-width:0}}
-.over{color:#7a3f00;font-weight:600}.over:empty{display:none}
+.over{color:#7a3f00;font-weight:600}.over:empty{display:none}.over a{color:inherit}
