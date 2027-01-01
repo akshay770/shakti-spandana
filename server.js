@@ -8,6 +8,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const fsPromises = require("node:fs/promises");
 const path = require("node:path");
+const compression = require("compression");
 const express = require("express");
 const helmet = require("helmet");
 const { ipKeyGenerator, rateLimit } = require("express-rate-limit");
@@ -763,6 +764,7 @@ const landingCheckoutLimiter = rateLimit({
 const checkoutLimiter = (req, res, next) =>
   (req.hostname === landingHost ? landingCheckoutLimiter : mainCheckoutLimiter)(req, res, next);
 
+const compressLanding = compression();
 const landingFiles = express.static(landingDirectory, {
   maxAge: "1h",
   setHeaders(res, filePath) {
@@ -773,10 +775,11 @@ const landingFiles = express.static(landingDirectory, {
 const landingShared = /^\/(api\/(?!admin)|images\/|fonts\/|uploads\/|icons\/|guide-book\/|site\.js$|site-config\.js$|favicon\.ico$)/;
 app.use((req, res, next) => {
   if (req.hostname !== landingHost) return next();
-  return landingFiles(req, res, (error) => {
+  const respond = () => landingFiles(req, res, (error) => {
     if (error || landingShared.test(req.path)) return next(error);
     return res.redirect(302, siteUrl + req.path);
   });
+  return req.path.startsWith("/api/") ? respond() : compressLanding(req, res, respond);
 });
 
 app.get("/logo.png", (req, res) => {
@@ -1824,10 +1827,26 @@ async function processCapturedPayment(orderId, paymentId) {
   };
 }
 
+// Inside the Facebook and Instagram apps Razorpay replaces the landing page and sends the customer back here. What it
+// sent waits in a cookie, so it stays out of the page's address, and the page then asks /api/payments/verify as usual.
+app.post("/api/payments/return", express.urlencoded({ extended: false, limit: "16kb" }), (req, res) => {
+  const ad = parseAdName(req.query.ad);
+  const page = ad ? `/?ad=${ad}` : "/";
+  const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = req.body || {};
+  const payment = [orderId, paymentId, signature];
+  if (!payment.every((value) => typeof value === "string" && /^\w{1,200}$/.test(value))) return res.redirect(303, `${page}#not-paid`);
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  res.setHeader("Set-Cookie", `returned_payment=${payment.join(".")}; HttpOnly; SameSite=Lax; Path=/api/payments; Max-Age=86400${secure}`);
+  return res.redirect(303, `${page}#paid`);
+});
+
 app.post("/api/payments/verify", checkoutLimiter, async (req, res) => {
-  const orderId = requireText(req.body && req.body.razorpay_order_id, "Payment order ID", 100);
-  const paymentId = requireText(req.body && req.body.razorpay_payment_id, "Payment ID", 100);
-  const signature = requireText(req.body && req.body.razorpay_signature, "Payment signature", 200);
+  const body = req.body || {};
+  const returned = (req.headers.cookie || "").split(";").map((part) => part.trim()).find((part) => part.startsWith("returned_payment="));
+  const [returnedOrder, returnedPayment, returnedSignature] = body.returned && returned ? returned.slice("returned_payment=".length).split(".") : [];
+  const orderId = requireText(returnedOrder || body.razorpay_order_id, "Payment order ID", 100);
+  const paymentId = requireText(returnedPayment || body.razorpay_payment_id, "Payment ID", 100);
+  const signature = requireText(returnedSignature || body.razorpay_signature, "Payment signature", 200);
   if (!isValidRazorpaySignature(orderId, paymentId, signature)) {
     throw httpError(400, "Payment signature could not be verified.");
   }

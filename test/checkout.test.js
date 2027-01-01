@@ -484,6 +484,23 @@ test("the Level 1 page sells the guide book with the session and gives it only t
   assert.equal(plain.body.amount, 199900);
   assert.equal((await pay(plain.body, "pay_plain")).body.guideBookPath, null);
 
+  // Inside the Facebook and Instagram apps the payment comes back as a form post, and the page then confirms it.
+  const sendBack = (fields) => fetch(`${base}/api/payments/return?ad=offer-kn`, { method: "POST", body: new URLSearchParams(fields), redirect: "manual" });
+  const refused = await sendBack({ "error[code]": "BAD_REQUEST_ERROR" });
+  assert.deepEqual([refused.status, refused.headers.get("location"), refused.headers.get("set-cookie")], [303, "/?ad=offer-kn#not-paid", null]);
+  const inApp = (await call("POST", "/api/checkout", { customer, levelOne: { guideBook: true } }, opened)).body;
+  const paymentId = `pay_inapp__${inApp.orderId}__${inApp.amount}`;
+  const confirmReturn = async (signature) => {
+    const back = await sendBack({ razorpay_order_id: inApp.orderId, razorpay_payment_id: paymentId, razorpay_signature: signature });
+    assert.equal(back.headers.get("location"), "/?ad=offer-kn#paid", "the payment stays out of the address");
+    assert.match(back.headers.get("set-cookie"), /HttpOnly/);
+    return call("POST", "/api/payments/verify", { returned: true }, { cookie: back.headers.get("set-cookie").split(";")[0] });
+  };
+  assert.equal((await confirmReturn("f".repeat(64))).status, 400, "a forged return is refused");
+  const confirmed = await confirmReturn(sign(inApp.orderId, paymentId));
+  assert.equal(confirmed.body.status, "paid");
+  assert.match(confirmed.body.guideBookPath, /^\/guide-book\//);
+
   // The offer price lasts five minutes each time the page is opened, and only the server can say when that was.
   const openedAgo = (seconds, secret = "test-session-secret") => {
     const time = Date.now() - seconds * 1000;

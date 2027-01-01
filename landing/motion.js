@@ -24,7 +24,7 @@
   }
 
   // Sections drift in once as they are reached.
-  const drifting = document.querySelectorAll("main h2, .chips, .answer, .lead, .covers li, .body-map, .steps li, .photo, .tilt, blockquote, #healer-list, .card, details");
+  const drifting = document.querySelectorAll("main h2, .chips, .answer, .lead, .covers li, .body-map, .steps li, .photo, .portrait, .tilt, blockquote, #healer-list, .card, details");
   const drift = new IntersectionObserver((entries) => {
     for (const { isIntersecting, target } of entries) {
       if (!isIntersecting) continue;

@@ -29,10 +29,20 @@ const site = window.shaktiSite || { track() {} };
 const adParam = new URLSearchParams(window.location.search).get("ad") || "";
 const angle = adParam.replace(/-(us|kn)$/, "");
 const ad = Object.hasOwn(ADS, angle) ? adParam : "";
+// Facebook and Instagram open links in their own browser, where Razorpay's pop-up pages do not work.
+const inApp = /FBAN|FBAV|FB_IAB|Instagram/.test(navigator.userAgent);
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 let offer = null;
 
 if (ad) $("headline").textContent = ADS[angle];
+
+// Counts how far visitors get, in Meta Events Manager, next to the page views and purchases.
+const counted = new Set();
+function countStep(name) {
+  if (counted.has(name) || !window.fbq) return;
+  counted.add(name);
+  window.fbq("trackCustom", name, { content_name: ad || "direct" });
+}
 
 function total() {
   return offer.offerPrice + ($("guide").checked ? offer.guideBookPrice : 0);
@@ -85,18 +95,21 @@ function renderHealers(healers) {
   $("healers").hidden = !healers.length;
 }
 
+let loadingRazorpay = null;
 function loadRazorpay() {
   if (window.Razorpay) return Promise.resolve();
-  return new Promise((resolve, reject) => {
+  loadingRazorpay ||= new Promise((resolve, reject) => {
     const script = document.createElement("script");
     script.src = "https://checkout.razorpay.com/v1/checkout.js";
     script.onload = resolve;
     script.onerror = () => {
       script.remove();
+      loadingRazorpay = null;
       reject(new Error("The payment window could not load. Check your connection and try again."));
     };
     document.head.append(script);
   });
+  return loadingRazorpay;
 }
 
 // The opening time tells the server when this visit's five minutes began. Opening the page again starts new ones.
@@ -146,10 +159,13 @@ async function startPayment(event) {
         ondismiss: () => {
           if (paid) return;
           button.disabled = false;
-          $("error").textContent = "Payment was not completed, so nothing has been bought yet. You can try again.";
+          notPaid();
         },
       },
+      // There the whole page goes to the bank or UPI app and comes back through /api/payments/return.
+      ...(inApp ? { redirect: true, callback_url: `${window.location.origin}/api/payments/return${ad ? `?ad=${ad}` : ""}` } : {}),
     });
+    if (inApp) keepDetails();
     site.track("InitiateCheckout", { value: order.amount / 100, currency: order.currency, content_category: "reiki_level_1", content_name: ad || "direct" });
     payment.open();
   } catch (error) {
@@ -158,7 +174,45 @@ async function startPayment(event) {
   }
 }
 
+function notPaid() {
+  $("error").textContent = "Payment was not completed, so nothing has been bought yet. You can try again.";
+  countStep("LevelOnePaymentNotCompleted");
+}
+
+// What was typed stays in this tab while the payment page is open.
+const fields = ["name", "phone", "email"];
+function keepDetails() {
+  try {
+    sessionStorage.setItem("details", JSON.stringify([...fields.map((id) => $(id).value), $("guide").checked]));
+  } catch { /* Without storage they are typed again. */ }
+}
+
+// Back from a payment page that replaced this one.
+function returnFromPayment() {
+  const { hash } = window.location;
+  if (hash !== "#paid" && hash !== "#not-paid") return;
+  try {
+    const details = JSON.parse(sessionStorage.getItem("details")) || [];
+    fields.forEach((id, index) => { $(id).value = details[index] || ""; });
+    $("guide").checked = details[3] === true;
+  } catch { /* Shown without them. */ }
+  renderTotal();
+  $("book").scrollIntoView();
+  if (hash === "#paid") finishPayment({ returned: true });
+  else notPaid();
+}
+
+// A page that was paid for can be opened again, and counts as one purchase.
+function trackPurchase({ orderId, amountPaise, currency }) {
+  try {
+    if (localStorage.getItem("purchase") === orderId) return;
+    localStorage.setItem("purchase", orderId);
+  } catch { /* Without storage it is counted as usual. */ }
+  site.track("Purchase", { value: amountPaise / 100, currency }, orderId);
+}
+
 async function finishPayment(payment) {
+  document.body.classList.add("bought");
   $("form").hidden = true;
   $("done").hidden = false;
   $("done-title").textContent = "Checking your payment…";
@@ -168,10 +222,11 @@ async function finishPayment(payment) {
       razorpay_order_id: payment.razorpay_order_id,
       razorpay_payment_id: payment.razorpay_payment_id,
       razorpay_signature: payment.razorpay_signature,
+      returned: payment.returned,
     });
-    site.track("Purchase", { value: result.amountPaise / 100, currency: result.currency }, result.orderId);
+    trackPurchase(result);
     $("done-title").textContent = "Your booking is confirmed";
-    $("done-text").textContent = `Thank you, we have received your payment of ${money(result.amountPaise)} for the Reiki Level 1 Initiation. Our team will contact you on ${$("phone").value.trim()} or ${$("email").value.trim()} to agree your session time.${result.guideBookPath ? " Please download your guide book now and keep it." : ""}`;
+    $("done-text").textContent = `Thank you, we have received your payment of ${money(result.amountPaise)} for the Reiki Level 1 Initiation. Our team will contact you on ${$("phone").value.trim() || "your phone number"} or ${$("email").value.trim() || "your email"} to agree your session time.${result.guideBookPath ? " Please download your guide book now and keep it." : ""}`;
     $("done-note").textContent = `Booking reference: ${result.orderId}. Please take a screenshot of this page to keep it.`;
     if (result.guideBookPath) {
       $("done-guide").href = result.guideBookPath;
@@ -179,8 +234,8 @@ async function finishPayment(payment) {
     }
   } catch {
     $("done-title").textContent = "We are still checking your payment";
-    $("done-text").textContent = "If money left your account, please don't pay again. Contact us with the payment ID below.";
-    $("done-note").textContent = `Payment ID: ${payment.razorpay_payment_id}`;
+    $("done-text").textContent = "If money left your account, please don't pay again. Contact us and we will check it.";
+    $("done-note").textContent = payment.razorpay_payment_id ? `Payment ID: ${payment.razorpay_payment_id}` : "";
   }
 }
 
@@ -293,8 +348,22 @@ async function start() {
   renderTotal();
   $("guide").addEventListener("change", renderTotal);
   $("form").addEventListener("submit", startPayment);
+  $("form").addEventListener("input", () => {
+    countStep("LevelOneFormStarted");
+    loadRazorpay().catch(() => {}); // Ready by the time Buy now is pressed, which tries again if this fails.
+  }, { once: true });
+  new IntersectionObserver((entries, observer) => {
+    if (!entries.some((entry) => entry.isIntersecting)) return;
+    observer.disconnect();
+    countStep("LevelOneFormSeen");
+  }).observe($("name"));
+  returnFromPayment();
 }
 
+// The bottom bar appears once the first button has been scrolled past.
+new IntersectionObserver(([entry]) => {
+  document.body.classList.toggle("first", entry.isIntersecting);
+}).observe(document.querySelector(".hero .cta"));
 // The bottom bar and the WhatsApp button would cover the form.
 new IntersectionObserver(([entry]) => {
   document.body.classList.toggle("booking", entry.isIntersecting);
