@@ -484,22 +484,42 @@ test("the Level 1 page sells the guide book with the session and gives it only t
   assert.equal(plain.body.amount, 199900);
   assert.equal((await pay(plain.body, "pay_plain")).body.guideBookPath, null);
 
-  // The offer price lasts five minutes from the first opening, and only the server can say when that was.
+  // Inside the Facebook and Instagram apps the payment comes back as a form post, and the page then confirms it.
+  const sendBack = (fields) => fetch(`${base}/api/payments/return?ad=offer-kn`, { method: "POST", body: new URLSearchParams(fields), redirect: "manual" });
+  const refused = await sendBack({ "error[code]": "BAD_REQUEST_ERROR" });
+  assert.deepEqual([refused.status, refused.headers.get("location"), refused.headers.get("set-cookie")], [303, "/?ad=offer-kn#not-paid", null]);
+  const inApp = (await call("POST", "/api/checkout", { customer, levelOne: { guideBook: true } }, opened)).body;
+  const paymentId = `pay_inapp__${inApp.orderId}__${inApp.amount}`;
+  const confirmReturn = async (signature) => {
+    const back = await sendBack({ razorpay_order_id: inApp.orderId, razorpay_payment_id: paymentId, razorpay_signature: signature });
+    assert.equal(back.headers.get("location"), "/?ad=offer-kn#paid", "the payment stays out of the address");
+    assert.match(back.headers.get("set-cookie"), /HttpOnly/);
+    return call("POST", "/api/payments/verify", { returned: true }, { cookie: back.headers.get("set-cookie").split(";")[0] });
+  };
+  assert.equal((await confirmReturn("f".repeat(64))).status, 400, "a forged return is refused");
+  const confirmed = await confirmReturn(sign(inApp.orderId, paymentId));
+  assert.equal(confirmed.body.status, "paid");
+  assert.match(confirmed.body.guideBookPath, /^\/guide-book\//);
+
+  // The offer price lasts five minutes each time the page is opened, and only the server can say when that was.
   const openedAgo = (seconds, secret = "test-session-secret") => {
     const time = Date.now() - seconds * 1000;
     return `${time}.${crypto.createHmac("sha256", secret).update(`level-1-offer:${time}`).digest("base64url")}`;
   };
-  const early = (await call("GET", "/api/level-1", null, { cookie: `level_one_opening=${openedAgo(200)}` })).body;
+  const early = (await call("GET", "/api/level-1", null, { "X-Level-One-Opening": openedAgo(200) })).body;
   assert.equal(early.offerPrice, 199900);
-  assert.ok(Math.abs(early.offerEndsAt - early.now - 100000) < 2000, "a reload keeps the time that is left");
+  assert.ok(Math.abs(early.offerEndsAt - early.now - 100000) < 2000, "an open page keeps its countdown");
   const late = openedAgo(400);
-  for (const headers of [{ cookie: `level_one_opening=${late}` }, { "X-Level-One-Opening": late }, { cookie: `level_one_opening=${late}`, "X-Level-One-Opening": openedAgo(5) }]) {
-    const after = (await call("GET", "/api/level-1", null, headers)).body;
-    assert.deepEqual([after.offerPrice, after.regularPrice, after.offerEndsAt, after.guideBookPrice], [250000, null, null, 29900]);
-  }
+  const after = (await call("GET", "/api/level-1", null, { "X-Level-One-Opening": late })).body;
+  assert.deepEqual([after.offerPrice, after.regularPrice, after.offerEndsAt, after.guideBookPrice], [250000, null, null, 29900]);
+  // Earlier visits are not remembered, also not by the cookie that the page used to set.
+  const again = (await call("GET", "/api/level-1", null, { cookie: `level_one_opening=${late}` })).body;
+  assert.deepEqual([again.offerPrice, again.regularPrice], [199900, 250000]);
+  assert.ok(Math.abs(again.offerEndsAt - again.now - 300000) < 2000, "opening the page again starts a full five minutes");
   const buyAt = (token, price) => call("POST", "/api/checkout", { customer, levelOne: { price } }, { "X-Level-One-Opening": token });
   assert.equal((await buyAt(late, 199900)).status, 409, "the offer price is refused afterwards");
   assert.equal((await buyAt(late, 250000)).body.amount, 250000);
+  assert.equal((await buyAt(again.opening, 199900)).body.amount, 199900);
   assert.equal((await buyAt(openedAgo(310), 199900)).body.amount, 199900, "pressed in the last seconds");
   assert.equal((await buyAt(openedAgo(310), 250000)).body.amount, 250000, "pressed just after it");
   assert.equal((await buyAt(openedAgo(5, "forged"), 199900)).status, 409, "a made-up time does not count");
