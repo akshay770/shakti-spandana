@@ -248,13 +248,11 @@ async function endOffer() {
   try {
     const next = await loadOffer();
     if (!next.service) throw new Error();
-    const before = offer.offerPrice;
     offer = next;
     showPrices();
     renderTotal();
     if (offer.regularPrice) return;
-    const again = Object.assign(document.createElement("a"), { href: window.location.pathname + window.location.search, textContent: `Open the page again for ${money(before)}` });
-    $("over").replaceChildren(`Your 5 minutes are over, so Level 1 is now ${money(offer.offerPrice)}. `, again, ".");
+    $("over").textContent = `Your 5 minutes are over, so Level 1 is now ${money(offer.offerPrice)}.`;
   } catch {
     setTimeout(endOffer, 5000);
   }
